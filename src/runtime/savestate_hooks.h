@@ -3,7 +3,7 @@
 #pragma once
 
 void ss_track_file(void* handle, const char* host_path, const char* mode);
-void ss_track_pipe(void* handle);
+void ss_track_pipe(void* handle, int write_end);  // 0: the end read from, 1: written to
 void ss_untrack_handle(void* handle);
 void ss_track_cs(void* critical_section);
 void ss_untrack_cs(void* critical_section);

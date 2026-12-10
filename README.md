@@ -19,7 +19,7 @@ English strings of your copy while the game runs; your files are not changed.
 
 ## Status
 
-**0.5.0, beta.** The game starts, plays its movies, its title screen, the new game and
+**0.5.1, beta.** The game starts, plays its movies, its title screen, the new game and
 the first scenes with music and sound on Windows; the Android version uses the same program.
 Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 
@@ -85,6 +85,10 @@ Buttons: **1 / 2 / 3** (party members), **PARTY** (Space: the party's subscreens
 (on / off: the party runs everywhere, Shift held), **ESC**,
 **ENTER**, **MENU**. With the menu in Portuguese the buttons are in Portuguese too. Size, opacity, the mode,
 the hold time and vibration are in *Controls*.
+
+The game's own save screen (**OPTIONS**, *Save Game*) asks for a name: tap its name box
+and the phone's keyboard opens. Letters with accents go in without them (the game's font
+has none); the keyboard closes with the save screen.
 
 ### Controller
 
@@ -159,8 +163,10 @@ repository.
 | Variable | Effect |
 |---|---|
 | `MAYA_PLAY=1` | Start the game at once |
-| `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game; also `kdown:VK:SC` / `kup:VK:SC`, `save:N` / `load:N` (state slots), `money:N`, `item:INDEX:N`, `page:N` |
+| `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game; also `kdown:VK:SC` / `kup:VK:SC`, `save:N` / `load:N` (state slots), `money:N`, `item:INDEX:N`, `page:N`, `ch:CODEPOINT` (an accented letter, as from the phone's keyboard) |
+| `MAYA_OSK=1` | The phone keyboard for save names also where there is no screen keyboard (logs when it would open and close) |
 | `MAYA_STATE_DEBUG=1`, `MAYA_STATE_DUMP=file` | Log save state timings / write a state's raw contents |
+| `MAYA_HEAP_SHIFT=n` | Put the game's primary sound buffer n bytes further on (to test loading states made in another session) |
 | `MAYA_SHOT=prefix` / `MAYA_UI_SHOT=prefix` | Save the game picture / the window every 2 s (`MAYA_SHOT_MS`: interval, `MAYA_SHOT_FROM`: first one, in ms) |
 | `MAYA_EXIT_AT=s` | Quit after s seconds |
 | `MAYA_TOUCH_SIM=1`, `MAYA_UI_WINDOW=WxH` | The mouse plays a finger, in a phone-shaped window |

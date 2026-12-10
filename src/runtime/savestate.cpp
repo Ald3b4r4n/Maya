@@ -40,7 +40,9 @@ extern "C" __declspec(dllimport) void __stdcall Sleep(unsigned long);
 // The Windows functions' side of it
 #include "WinApi-kernel32.h"
 int DSound_IsPrimary(void* buffer);
-void DSound_Lock(void* primary, int lock);
+int DSound_PrimaryOffset(void);
+void DSound_LockDevice(uint32_t device, int lock);
+void DSound_SetLive(void* primary);
 void DSound_GetHost(void* primary, void** conv, void** accum, uint32_t* device);
 void DSound_SetHost(void* primary, void* conv, void* accum, uint32_t device);
 void DSound_ClearHost(void* secondary);
@@ -62,7 +64,8 @@ namespace savestate {
 namespace {
 
 constexpr char kMagic[8] = {'M', 'A', 'Y', 'A', 'S', 'T', 'A', 'T'};
-constexpr uint32_t kFormat = 2;
+constexpr uint32_t kFormat = 3;  // 3: the pipe ends and the primary buffer by role
+constexpr uint32_t kFormatOld = 2;  // Maya 0.4 and 0.5: read too
 #if defined(_WIN32)
 constexpr uint32_t kPlatform = 1;
 #elif defined(__ANDROID__)
@@ -78,7 +81,8 @@ struct Mp3Entry { uint32_t user = 0; };
 std::mutex g_reg;
 std::mutex g_timer;  // the sound timer's writes to the pipe
 std::map<uint32_t, FileEntry> g_files;
-std::set<uint32_t> g_pipes, g_cs, g_dsbufs;
+std::map<uint32_t, int> g_pipes;  // handle -> 0 read end, 1 write end
+std::set<uint32_t> g_cs, g_dsbufs;
 std::map<uint32_t, Mp3Entry> g_mp3;
 
 uint32_t a32(const void* p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
@@ -289,6 +293,8 @@ void heap_free_cb(void* user, uint32_t start, uint32_t length) {
     static_cast<std::vector<std::pair<uint32_t, uint32_t>>*>(user)->push_back({start, length});
 }
 
+uint32_t primary_buffer();
+
 std::string capture() {
     Writer w;
     // threads
@@ -343,7 +349,7 @@ std::string capture() {
         w.put(pos);
     }
     w.put((uint32_t)g_pipes.size());
-    for (uint32_t a : g_pipes) w.put(a);
+    for (auto& [a, end] : g_pipes) { w.put(a); w.put((uint8_t)end); }
     w.put((uint32_t)g_cs.size());
     for (uint32_t a : g_cs) w.put(a);
     w.put((uint32_t)g_mp3.size());
@@ -357,6 +363,7 @@ std::string capture() {
     }
     w.put((uint32_t)g_dsbufs.size());
     for (uint32_t a : g_dsbufs) w.put(a);
+    w.put(primary_buffer());
     // the database's open records
     std::string df;
     DataFiles_SaveState(df);
@@ -385,7 +392,7 @@ std::string reopen_mode(const std::string& m) {
 
 // Puts the state of `data` (the payload) back. Returns "" when done, or why not; when
 // it returns an error before "changing", nothing was changed.
-std::string restore(const std::string& data) {
+std::string restore(const std::string& data, uint32_t format) {
     Reader r(data);
     // threads
     const uint32_t ncpu = r.get<uint32_t>();
@@ -419,8 +426,12 @@ std::string restore(const std::string& data) {
     struct SFile { uint32_t a; std::string path, mode; int64_t pos; };
     std::vector<SFile> files(r.get<uint32_t>());
     for (auto& f : files) { f.a = r.get<uint32_t>(); f.path = r.str(); f.mode = r.str(); f.pos = r.get<int64_t>(); }
-    std::vector<uint32_t> pipes(r.get<uint32_t>());
-    for (auto& a : pipes) a = r.get<uint32_t>();
+    struct SPipe { uint32_t a; int end; };
+    std::vector<SPipe> pipes(r.get<uint32_t>());
+    for (auto& pp : pipes) {
+        pp.a = r.get<uint32_t>();
+        pp.end = format == kFormatOld ? -1 : r.get<uint8_t>();
+    }
     std::vector<uint32_t> css(r.get<uint32_t>());
     for (auto& a : css) a = r.get<uint32_t>();
     struct SMp3 { uint32_t cell, user; size_t at, len; };
@@ -434,6 +445,7 @@ std::string restore(const std::string& data) {
     }
     std::vector<uint32_t> dsb(r.get<uint32_t>());
     for (auto& a : dsb) a = r.get<uint32_t>();
+    uint32_t state_primary = format == kFormatOld ? 0 : r.get<uint32_t>();
     const size_t df_len = (size_t)r.get<uint64_t>();
     const size_t df_at = r.p;
     r.bytes(df_len);
@@ -443,16 +455,35 @@ std::string restore(const std::string& data) {
     if (!r.ok) return "damaged state";
 
     std::lock_guard<std::mutex> lk(g_reg);
-    // what must be the same: the sound pipe and the primary sound buffer, made at start
-    for (uint32_t a : pipes)
-        if (!g_pipes.count(a)) return "the state does not match this session (sound pipe): restart Maya and load it at the title screen";
+    // the sound pipe and the primary sound buffer, made at start: this session's go to
+    // the state's, wherever they are
+    std::map<int, void*> cur_pipe;  // end -> host pipe
+    for (auto& [a, end] : g_pipes) cur_pipe[end] = static_cast<T_handle*>(p32(a))->pph.pp;
+    if (format == kFormatOld) {
+        // the old format has no roles. The game makes its one pipe at start, its two ends one
+        // after the other, so they lie in the same order as this session's; and the primary
+        // buffer is marked so in the state's own memory.
+        if (pipes.size() != 2 || g_pipes.size() != 2) return "damaged state";
+        const bool read_first = g_pipes.begin()->second == 0;
+        const bool state_first = pipes[0].a < pipes[1].a;
+        pipes[state_first ? 0 : 1].end = read_first ? 0 : 1;
+        pipes[state_first ? 1 : 0].end = read_first ? 1 : 0;
+        const uint32_t off = (uint32_t)DSound_PrimaryOffset();
+        for (uint32_t a : dsb) {
+            const uint32_t at = a + off;
+            for (const auto& g : ranges)
+                if (at >= g.at && at < g.at + g.len && g.bytes[at - g.at]) state_primary = a;
+            if (at >= g_img_base && at < g_img_base + is && image[at - g_img_base]) state_primary = a;
+        }
+    }
+    for (const auto& pp : pipes)
+        if (!cur_pipe.count(pp.end)) return "the game's sound is not ready yet; try again in a moment";
     const uint32_t primary = primary_buffer();
-    if (!primary || std::find(dsb.begin(), dsb.end(), primary) == dsb.end())
-        return "the state does not match this session (sound): restart Maya and load it at the title screen";
+    if (!primary) return "the game's sound is not ready yet; try again in a moment";
+    if (!state_primary || std::find(dsb.begin(), dsb.end(), state_primary) == dsb.end()) return "damaged state";
 
     // what this session holds now
-    std::map<uint32_t, void*> cur_pipe, cur_cs, cur_file;
-    for (uint32_t a : g_pipes) cur_pipe[a] = static_cast<T_handle*>(p32(a))->pph.pp;
+    std::map<uint32_t, void*> cur_cs, cur_file;
     for (uint32_t a : g_cs) cur_cs[a] = *static_cast<void**>(p32(a));
     for (auto& [a, f] : g_files) cur_file[a] = static_cast<T_handle*>(p32(a))->fh.f;
     std::vector<void*> cur_mp3;
@@ -497,11 +528,14 @@ std::string restore(const std::string& data) {
         if (fp && !reused.count(fp)) std::fclose(static_cast<FILE*>(fp));
     g_files = std::move(new_files);
     // the pipe
-    for (uint32_t a : pipes) {
-        auto* h = static_cast<T_handle*>(p32(a));
+    std::map<uint32_t, int> new_pipes;
+    for (const auto& pp : pipes) {
+        auto* h = static_cast<T_handle*>(p32(pp.a));
         h->handle_type = HT_PIPE;
-        h->pph.pp = cur_pipe[a];
+        h->pph.pp = cur_pipe[pp.end];
+        new_pipes[pp.a] = pp.end;
     }
+    g_pipes = std::move(new_pipes);
     // critical sections: nobody holds one at a safe place
     std::set<uint32_t> new_cs;
     for (uint32_t a : css) {
@@ -534,10 +568,12 @@ std::string restore(const std::string& data) {
     // sound buffers
     g_dsbufs.clear();
     for (uint32_t a : dsb) {
-        if (a == primary) DSound_SetHost(p32(a), conv, accum, device);
+        if (a == state_primary) DSound_SetHost(p32(a), conv, accum, device);
         else DSound_ClearHost(p32(a));
         g_dsbufs.insert(a);
     }
+    DSound_SetLive(p32(state_primary));  // the device is locked
+    if (state_primary != primary || std::getenv("MAYA_STATE_DEBUG")) std::fprintf(stderr, "maya: state: sound from %08x to %08x\n", primary, state_primary);
     // records, threads, the rest
     {
         size_t p = df_at;
@@ -578,12 +614,15 @@ bool run_op(Op op, const std::string& path) {
         }
     }
     std::lock_guard<std::mutex> timer_lock(g_timer);
-    uint32_t primary;
+    uint32_t device = 0;  // the audio device: the same before and after a load
     {
         std::lock_guard<std::mutex> lk(g_reg);
-        primary = primary_buffer();
+        if (const uint32_t primary = primary_buffer()) {
+            void *conv, *accum;
+            DSound_GetHost(p32(primary), &conv, &accum, &device);
+        }
     }
-    if (primary) DSound_Lock(p32(primary), 1);
+    DSound_LockDevice(device, 1);
     x86_heap_lock();
 
     bool replaced = false;
@@ -597,7 +636,7 @@ bool run_op(Op op, const std::string& path) {
         }
         const bool ok = write_file(path, payload);
         x86_heap_unlock();
-        if (primary) DSound_Lock(p32(primary), 0);
+        DSound_LockDevice(device, 0);
         if (std::getenv("MAYA_STATE_DEBUG")) std::fprintf(stderr, "maya: state: save took %lld ms\n", ms());
         finish(op, ok, ok ? "saved" : "could not write " + path);
     } else {
@@ -605,18 +644,18 @@ bool run_op(Op op, const std::string& path) {
         Header h;
         if (!read_all(path, file)) err = "no state in this slot";
         else if (!parse_header(file, h)) err = "not a Maya state";
-        else if (h.format != kFormat) err = "a state of another Maya version";
+        else if (h.format != kFormat && h.format != kFormatOld) err = "a state of another Maya version";
         else if (h.platform != kPlatform) err = "a state from another system (Windows and Android states differ)";
         else if (h.exe_crc != g_exe_crc) err = "a state of another septerra.exe";
         else if (h.data_at + h.packed > file.size() || crc32(file.data() + h.data_at, (size_t)h.packed) != h.crc) err = "damaged state";
         else if (!lz_decompress(file.data() + h.data_at, (size_t)h.packed, payload, (size_t)h.raw)) err = "damaged state";
         else {
             if (std::getenv("MAYA_STATE_DEBUG")) std::fprintf(stderr, "maya: state: %zu bytes, %llu packed\n", payload.size(), (unsigned long long)h.packed);
-            err = restore(payload);
+            err = restore(payload, h.format);
         }
         replaced = err.empty();
         x86_heap_unlock();
-        if (primary) DSound_Lock(p32(primary), 0);
+        DSound_LockDevice(device, 0);
         if (std::getenv("MAYA_STATE_DEBUG")) std::fprintf(stderr, "maya: state: load took %lld ms\n", ms());
         finish(op, replaced, replaced ? "loaded" : err);
     }
@@ -773,9 +812,9 @@ void ss_track_file(void* h, const char* path, const char* mode) {
     std::lock_guard<std::mutex> lk(savestate::g_reg);
     savestate::g_files[a32(h)] = savestate::FileEntry{path ? path : "", mode ? mode : ""};
 }
-void ss_track_pipe(void* h) {
+void ss_track_pipe(void* h, int write_end) {
     std::lock_guard<std::mutex> lk(savestate::g_reg);
-    savestate::g_pipes.insert(a32(h));
+    savestate::g_pipes[a32(h)] = write_end ? 1 : 0;
 }
 void ss_untrack_handle(void* h) {
     std::lock_guard<std::mutex> lk(savestate::g_reg);

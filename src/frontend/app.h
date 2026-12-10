@@ -98,6 +98,12 @@ struct App {
     int state_load_pending = -1;    // a load asked for before the game started
     void state_poll();              // the outcome, as a toast
 
+    // The phone's keyboard for the name of a save made on the game's own save screen
+    bool name_keyboard = false;     // opened by name_entry_poll
+    uint32_t name_clicks = 0;
+    void name_entry_poll();         // every frame: open it on a tap on the name box, close it when the screen goes
+    void name_entry_text(const char* utf8);  // typed letters with accents, sent without them
+
     // UI (ui.cpp)
     void ui_init();
     void ui_shutdown();

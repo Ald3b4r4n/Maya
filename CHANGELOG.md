@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 - 2026-12-10
+
+- Fixed: a save state did not load after restarting Maya ("the state does not match
+  this session (sound)"), so a new game had to be started every time. The game's sound
+  objects may lie elsewhere in another run; loading now moves them to where the state
+  has them. States saved with 0.4 and 0.5 load too.
+- Android: on the game's own save screen (*OPTIONS*, *Save Game*), tapping the name box
+  opens the phone's keyboard to type the save's name. Letters with accents go in without
+  them, as the game's font has none; the keyboard closes with the save screen.
+
 ## 0.5.0 - 2026-12-10
 
 - **The game in Brazilian Portuguese**: dialogue, menus, items, skills, places and

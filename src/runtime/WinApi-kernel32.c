@@ -758,8 +758,8 @@ uint32_t CCALL CreatePipe_c(PTR32(void) *hReadPipe, PTR32(void) *hWritePipe, voi
 
         *hReadPipe = hread;
         *hWritePipe = hwrite;
-        ss_track_pipe(hread);
-        ss_track_pipe(hwrite);
+        ss_track_pipe(hread, 0);
+        ss_track_pipe(hwrite, 1);
 
 #ifdef DEBUG_KERNEL32
         eprintf("OK: 0x%" PRIxPTR ", 0x%" PRIxPTR "\n", (uintptr_t)hread, (uintptr_t)hwrite);

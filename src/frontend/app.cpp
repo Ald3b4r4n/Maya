@@ -16,6 +16,7 @@
 #include "runtime/host_frontend.h"
 #include "runtime/runtime.h"
 #include "runtime/savestate.h"
+#include "x86/cpu.h"
 #if defined(__ANDROID__)
 #include "frontend/android.h"
 #endif
@@ -230,6 +231,76 @@ void App::state_poll() {
     if (!savestate::take_result(op, ok, msg)) return;
     if (ok) show_toast(op == savestate::OP_SAVE ? tr("State saved") : tr("State loaded"));
     else show_toast(std::string(op == savestate::OP_SAVE ? tr("Could not save the state: ") : tr("Could not load the state: ")) + tr(msg.c_str()), 5.0);
+}
+
+// Septerra Core 1.04 keeps 1 here while the name box of its save screen takes keys
+constexpr uint32_t kNameBoxActive = 0x4af0f8;
+constexpr int kNameBoxX = 283, kNameBoxY = 44, kNameBoxW = 176, kNameBoxH = 26;  // in the 640x480 picture
+
+void App::name_entry_poll() {
+    // MAYA_OSK: also where there is no screen keyboard (to test this on a PC)
+    static const bool forced = std::getenv("MAYA_OSK") != nullptr;
+    if (!booted || !(forced || SDL_HasScreenKeyboardSupport())) return;
+    const bool active = x86::rd32(kNameBoxActive) != 0;
+    const uint32_t clicks = host::clicks();
+    const bool tapped = clicks != name_clicks;
+    name_clicks = clicks;
+    if (!active) {
+        if (name_keyboard) {
+            SDL_StopTextInput(win);
+            name_keyboard = false;
+            if (forced) std::fprintf(stderr, "maya: name keyboard closed\n");
+        }
+        return;
+    }
+    if (!tapped || menu_open || (name_keyboard && SDL_ScreenKeyboardShown(win))) return;
+    int x, y;
+    host::mouse_pos(x, y);
+    const int m = 12;  // fingers are wide
+    if (x < kNameBoxX - m || x > kNameBoxX + kNameBoxW + m || y < kNameBoxY - m || y > kNameBoxY + kNameBoxH + m) return;
+
+    // the box, in window coordinates, so the system keeps it in view
+    int ww = 0, wh = 0, ow = 0, oh = 0;
+    SDL_GetWindowSize(win, &ww, &wh);
+    SDL_GetRenderOutputSize(ren, &ow, &oh);
+    const float k = ow > 0 ? float(ww) / float(ow) : 1.0f;
+    const SDL_Rect area{int((game_rect.x + kNameBoxX * game_rect.w / 640.0f) * k), int((game_rect.y + kNameBoxY * game_rect.h / 480.0f) * k),
+                        int(kNameBoxW * game_rect.w / 640.0f * k), int(kNameBoxH * game_rect.h / 480.0f * k)};
+    SDL_SetTextInputArea(win, &area, 0);
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_TEXTINPUT_TYPE_TEXT_NAME);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_SENTENCES);
+    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+    if (SDL_TextInputActive(win)) SDL_StopTextInput(win);  // hidden with the back key: show it again
+    SDL_StartTextInputWithProperties(win, props);
+    SDL_DestroyProperties(props);
+    name_keyboard = true;
+    if (forced) std::fprintf(stderr, "maya: name keyboard opened\n");
+}
+
+void App::name_entry_text(const char* utf8) {
+    // Plain letters, digits and space reach the game as key presses already (SDL makes them from the
+    // keyboard's text). The game reads keys of an English keyboard and its font has no accents: a letter
+    // with one goes in without it.
+    static const char kLatin1[] = "AAAAAAACEEEEIIIIDNOOOOO OUUUUY saaaaaaaceeeeiiiidnooooo ouuuuy y";  // U+00C0..U+00FF
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8); *p;) {
+        uint32_t cp = *p++;
+        if (cp >= 0xC0 && cp < 0xE0 && (*p & 0xC0) == 0x80) cp = ((cp & 0x1F) << 6) | (*p++ & 0x3F);
+        else if (cp >= 0x80) {
+            while ((*p & 0xC0) == 0x80) p++;  // longer sequences: nothing the game could show
+            continue;
+        }
+        if (cp < 0xC0 || cp > 0xFF) continue;
+        const char c = kLatin1[cp - 0xC0];
+        if (c == ' ') continue;
+        const bool upper = c >= 'A' && c <= 'Z';
+        const int vk = upper ? c : c - 'a' + 'A';
+        const int sc = pc_scancode(SDL_Scancode(SDL_SCANCODE_A + (vk - 'A')));
+        if (upper) send_key(0x10, true, 0x2A);
+        send_key(vk, true, sc);
+        send_key(vk, false, sc);
+        if (upper) send_key(0x10, false, 0x2A);
+    }
 }
 
 bool App::boot_game() {
@@ -608,6 +679,9 @@ int run_app(int argc, char* argv[]) {
                     send_button(b, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
                 }
                 break;
+            case SDL_EVENT_TEXT_INPUT:
+                if (playing && app.name_keyboard) app.name_entry_text(e.text.text);
+                break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
                 const bool down = e.type == SDL_EVENT_KEY_DOWN;
@@ -692,6 +766,10 @@ int run_app(int argc, char* argv[]) {
                 if (sc.what == "menu") app.set_menu(!app.menu_open);
                 if (sc.what == "kdown") send_key(sc.a, true, sc.b);
                 if (sc.what == "kup") send_key(sc.a, false, sc.b);
+                if (sc.what == "ch" && sc.a >= 0x80 && sc.a < 0x800) {  // as typed on the phone's keyboard
+                    const char u[3] = {char(0xC0 | (sc.a >> 6)), char(0x80 | (sc.a & 0x3F)), 0};
+                    app.name_entry_text(u);
+                }
                 if (sc.what == "money") cheats::set_money(sc.a);
                 if (sc.what == "item") cheats::add_item(sc.a, sc.b);
                 if (sc.what == "page") app.page = std::clamp(sc.a, 0, PAGE_COUNT - 1);
@@ -757,6 +835,7 @@ int run_app(int argc, char* argv[]) {
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         app.state_poll();
+        app.name_entry_poll();
         ImGui::NewFrame();
         app.touch_menu.frame(ImGui::GetIO().DeltaTime);
         app.ui_frame();

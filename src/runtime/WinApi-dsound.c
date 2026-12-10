@@ -27,6 +27,7 @@
 #endif
 #include "sdl2_audio_compat.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "WinApi-dsound.h"
@@ -266,6 +267,10 @@ static void remove_from_list(struct IDirectSoundBuffer_c *PrimaryBuffer, struct 
 
 #include "WinApi-dsound-conv.h"
 
+// Maya: the primary buffer the device plays. A save state loaded can put the primary
+// buffer at another address than the one the device was opened with.
+static struct IDirectSoundBuffer_c *volatile live_primary = NULL;
+
 // callback procedure for filling audio data
 static void fill_audio(void *udata, Uint8 *stream, int len)
 {
@@ -275,7 +280,7 @@ static void fill_audio(void *udata, Uint8 *stream, int len)
     int16_t *cur_src;
     int32_t *cur_dst;
 
-    PrimaryBuffer = (struct IDirectSoundBuffer_c *)udata;
+    PrimaryBuffer = live_primary ? live_primary : (struct IDirectSoundBuffer_c *)udata;
 
     buffer1 = NULL;
     num_playing = 0;
@@ -1243,6 +1248,9 @@ uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, c
             return DSERR_INVALIDPARAM;
         }
 
+        // Maya, dev: MAYA_HEAP_SHIFT=n moves the primary buffer n bytes on (save state tests)
+        if (getenv("MAYA_HEAP_SHIFT")) x86_malloc((unsigned int)atoi(getenv("MAYA_HEAP_SHIFT")));
+
         lpDSB_c = (struct IDirectSoundBuffer_c *) x86_malloc(sizeof(struct IDirectSoundBuffer_c));
 
         if (lpDSB_c == NULL)
@@ -1270,6 +1278,7 @@ uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, c
         desired.samples = (Audio_BufferSize) ? (((Audio_BufferSize + 127) >> 7) << 7) : (256 * (desired.freq / 11025));
         desired.callback = &fill_audio;
         desired.userdata = lpDSB_c;
+        live_primary = lpDSB_c;
 
         lpDSB_c->device_id = SDL_OpenAudioDevice(NULL, 0, &desired, &obtained, SDL_AUDIO_ALLOW_ANY_CHANGE);
         if (lpDSB_c->device_id == 0)
@@ -1549,6 +1558,7 @@ static void StopPrimaryBuffer(struct IDirectSoundBuffer_c *lpThis)
 
     SDL_CloseAudioDevice(lpThis->device_id);
     lpThis->device_id = 0;
+    if (live_primary == lpThis) live_primary = NULL;
 
     current = lpThis->first;
     while (current != NULL)
@@ -1943,6 +1953,7 @@ uint32_t CCALL IDirectSoundBuffer_SetFormat_c(struct IDirectSoundBuffer_c *lpThi
     desired.samples = (Audio_BufferSize) ? (((Audio_BufferSize + 127) >> 7) << 7) : (256 * (desired.freq / 11025));
     desired.callback = &fill_audio;
     desired.userdata = lpThis;
+    live_primary = lpThis;
 
     if (lpThis->status == SDL_AUDIO_PLAYING)
     {
@@ -2243,11 +2254,22 @@ int DSound_IsPrimary(void *buffer)
     return ((struct IDirectSoundBuffer_c *)buffer)->primary ? 1 : 0;
 }
 
-void DSound_Lock(void *primary, int lock)
+int DSound_PrimaryOffset(void)
 {
-    struct IDirectSoundBuffer_c *p = (struct IDirectSoundBuffer_c *)primary;
-    if (lock) SDL_LockAudioDevice(p->device_id);
-    else SDL_UnlockAudioDevice(p->device_id);
+    return (int)offsetof(struct IDirectSoundBuffer_c, primary);
+}
+
+void DSound_LockDevice(uint32_t device, int lock)
+{
+    if (!device) return;
+    if (lock) SDL_LockAudioDevice((SDL_AudioDeviceID)device);
+    else SDL_UnlockAudioDevice((SDL_AudioDeviceID)device);
+}
+
+// The primary buffer the audio device plays from now on (with the device locked)
+void DSound_SetLive(void *primary)
+{
+    live_primary = (struct IDirectSoundBuffer_c *)primary;
 }
 
 void DSound_GetHost(void *primary, void **conv, void **accum, uint32_t *device)

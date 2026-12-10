@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 - 2026-12-10
+
+- **RecompLauncher**: the Windows zip has a `recomplauncher.json`. The launcher asks for
+  the Septerra Core folder, starts the game directly (`--game=FOLDER --play`), shows
+  Maya's display, game text, sound and controller settings on the game's page, and
+  starts it full screen in Big Picture mode. Under the launcher Maya keeps its settings,
+  save states, a log (`logs/maya.log`) and the game's own saves in the launcher's data
+  folder, so nothing is written into the game folder; Maya's update check is off there
+  (the launcher installs updates), on Android too.
+- `--play` starts the game at once, past Maya's home page.
+- Fixed: on Windows, starting Maya full screen (or switching to it) with the FSR / xBR /
+  CRT renderer could leave a black screen with Maya stopped (seen on a Radeon RX 580).
+  Full screen there is now a borderless window over the whole display.
+
 ## 0.5.1 - 2026-12-10
 
 - Fixed: a save state did not load after restarting Maya ("the state does not match

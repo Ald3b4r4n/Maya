@@ -1,5 +1,7 @@
 # Maya
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Play **Septerra Core: Legacy of the Creator** (Windows version 1.04, the GOG.com
 release) on **Android** and on Windows, from your own copy of the game.
 
@@ -19,7 +21,7 @@ English strings of your copy while the game runs; your files are not changed.
 
 ## Status
 
-**0.5.1, beta.** The game starts, plays its movies, its title screen, the new game and
+**0.6.0, beta.** The game starts, plays its movies, its title screen, the new game and
 the first scenes with music and sound on Windows; the Android version uses the same program.
 Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 
@@ -66,6 +68,22 @@ installation folder: the one with `septerra.exe` and the `.db` files
 
 Maya looks for new versions on this project's GitHub releases when it starts, and
 offers to download and install them (Home and About). Nothing else goes online.
+Opened from RecompLauncher it doesn't: the launcher installs the updates.
+
+### RecompLauncher
+
+The Windows release carries a [`recomplauncher.json`](recomplauncher.json), so
+[RecompLauncher](https://recomplauncher.com) sets Maya up by itself: pick your Septerra
+Core folder once, and Play starts the game directly, past Maya's home page. Maya's
+display, language and controller settings are on the game's page in the launcher, and
+its Big Picture mode starts Maya full screen.
+
+Started by the launcher, Maya keeps everything it writes in the launcher's data folder
+for it (`recompdata`): its settings (`maya.ini`), save states (`states/`), its log
+(`logs/maya.log`) and the saves made on the game's own Save Game screen (`saves/`),
+which otherwise go in `savedata` of the game folder. The launcher backs up the saves and
+the settings; save states, about 30 MB each, stay out of the backups. Saves from your game
+folder's `savedata` can be copied into `saves/` by hand.
 
 ### Touch controls (Android)
 

@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
+#include "runtime/game_text.h"
 #include "runtime/host_frontend.h"
 #include "runtime/runtime.h"
 #include "runtime/savestate.h"
@@ -245,6 +246,8 @@ bool App::boot_game() {
     opt.run_default = cfg.run_default;
     opt.movies = cfg.movies;
     opt.intro = cfg.intro;
+    if (cfg.game_language == LANG_PT || (cfg.game_language == LANG_AUTO && portuguese()))
+        opt.text_file = gametext::kBuiltinPtbr;
     cheats::install();
     cheats::apply(cfg);
     std::string err;

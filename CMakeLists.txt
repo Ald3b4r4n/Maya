@@ -93,8 +93,17 @@ add_library(mayacore STATIC
   src/runtime/mss_minimp3.cpp
   src/runtime/qtml.cpp
   src/runtime/savestate.cpp
-  src/runtime/user32.cpp)
+  src/runtime/game_text.cpp
+  src/runtime/user32.cpp
+  ${CMAKE_BINARY_DIR}/gen/maya_ptbr.cpp)
 target_include_directories(mayacore PUBLIC src PRIVATE src/runtime ${minimp3_SOURCE_DIR})
+# The game's text in Brazilian Portuguese (lang/), built into the program
+add_custom_command(
+  OUTPUT ${CMAKE_BINARY_DIR}/gen/maya_ptbr.cpp
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/lang/maya-ptbr.txt -DOUT=${CMAKE_BINARY_DIR}/gen/maya_ptbr.cpp
+          -DNAME=kGameTextPtbr -P ${CMAKE_SOURCE_DIR}/tools/embed.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/lang/maya-ptbr.txt ${CMAKE_SOURCE_DIR}/tools/embed.cmake
+  COMMENT "Embedding lang/maya-ptbr.txt")
 target_link_libraries(mayacore PUBLIC SDL3::SDL3-static PRIVATE libzstd_static)
 target_include_directories(mayacore PRIVATE ${zstd_SOURCE_DIR}/lib)
 target_compile_definitions(mayacore PUBLIC MAYA_VERSION="${MAYA_VERSION}" PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)

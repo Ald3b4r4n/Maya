@@ -10,6 +10,7 @@
 // SR-Septerra's description of the 1.04 executable (SRW-games/Septerra Core, MIT).
 #include "runtime/runtime.h"
 #include "runtime/savestate.h"
+#include "runtime/game_text.h"
 #include "runtime/host.h"
 #include "runtime/host_frontend.h"
 #include "x86/cpu.h"
@@ -496,6 +497,12 @@ bool start(const Options& opt, std::string& error) {
         Option_PointSoundsPlay = opt.point_sounds;
         Option_DefaultMovement = opt.run_default ? 1 : 0;
         Audio_SampleRate = 44100;
+    }
+    {
+        // the game's text in another language (dev: MAYA_TEXT_FILE)
+        const char* tf = std::getenv("MAYA_TEXT_FILE");
+        const int n = gametext::load(tf ? tf : opt.text_file);
+        if (n) std::fprintf(stderr, "maya: game text: %d translated strings\n", n);
     }
     std::string exe = read_file(opt.game_dir + "septerra.exe");
     if (exe.empty()) exe = read_file(opt.game_dir + "Septerra.exe");

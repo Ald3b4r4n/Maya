@@ -28,6 +28,7 @@ struct Config {
     bool intro = true;          // the movies at start (logos, opening)
 
     int language = 0;           // Language: 0 the system's, 1 English, 2 Portuguese
+    int game_language = 0;      // The game's text: 0 the menu's language, 1 English, 2 Portuguese
 
     // Display
     bool fullscreen = false;

@@ -1281,12 +1281,15 @@ void page_settings(App& app) {
     bool dirty = false;
     section_title(app, tr("LANGUAGE"));
     if (begin_rows("lang")) {
-        row(tr("Menu language"), tr("Maya's menus and buttons. The game's own text stays in English."));
+        row(tr("Menu language"), tr("Maya's menus and buttons."));
         const char* const kLangs[LANG_COUNT] = {tr("System"), "English", "Portugu\xC3\xAAs"};
         if (segmented("lang", kLangs, LANG_COUNT, &c.language)) {
             set_language(c.language);
             dirty = true;
         }
+        row(tr("Game text"), tr("The game's dialogue, menus and items. Next start."));
+        const char* const kGameLangs[LANG_COUNT] = {tr("Same as menu"), "English", "Portugu\xC3\xAAs"};
+        dirty |= segmented("glang", kGameLangs, LANG_COUNT, &c.game_language);
         ImGui::EndTable();
     }
     section_title(app, tr("PICTURE"));

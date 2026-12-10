@@ -47,6 +47,11 @@
 #include <pthread.h>
 #include "CLIB.h"
 #endif
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <unordered_map>
+#include "game_text.h"
 
 
 #ifdef __cplusplus
@@ -125,6 +130,8 @@ static IndexInfo *IndexFileBuffer; // dword_4F11A4
 
 // Maya: low-memory copies of the paths given to the game (see RecordGetDataFilePathAndOffset)
 static char *GuestPaths[255];
+// Maya: translated text records (game_text.h), served in place of the originals
+static std::unordered_map<uint32_t, std::string> TextOverrides;
 
 
 static void CloseDatabaseFiles(void);
@@ -302,6 +309,50 @@ void CCALL OpenGameDataFiles(const char *ManifestFilePath, const char *_SourcePa
     }
     pthread_mutexattr_destroy(&attr);
 #endif
+
+    // Maya, dev: MAYA_RECORD_DUMP=<dir> writes every record of the types in
+    // MAYA_RECORD_TYPES (hex, comma separated, default 5: text) as <key>.bin, and
+    // lists all the records' keys, files and sizes in <dir>/index.txt
+    if (const char *dump = getenv("MAYA_RECORD_DUMP"))
+    {
+        std::string dir = dump;
+        const char *types = getenv("MAYA_RECORD_TYPES");
+        std::string list = std::string(",") + (types ? types : "5") + ",";
+        FILE *ix = fopen((dir + "/index.txt").c_str(), "wt");
+        for (uint32_t i = 0; i < NumberOfIndices; i++)
+        {
+            const IndexInfo *in = &IndexFileBuffer[i];
+            if (ix) fprintf(ix, "%08x %s %u %u %u\n", in->RecordKey, DatabaseFiles[in->DatabaseNumber].Name, in->FileOffset, in->UncompressedSize, (unsigned)in->CompressionType);
+            char t[16];
+            snprintf(t, sizeof(t), ",%x,", in->RecordKey >> 24);
+            if (list.find(t) == std::string::npos) continue;
+            int32_t h = RecordOpen(in->RecordKey);
+            if (h < 0) continue;
+            std::vector<uint8_t> buf(RecordGetSize(h) + 16);
+            uint32_t n = RecordRead(h, buf.data(), (uint32_t)buf.size() - 16);
+            RecordClose(h);
+            char name[32];
+            snprintf(name, sizeof(name), "/%08x.bin", in->RecordKey);
+            if (FILE *f = fopen((dir + name).c_str(), "wb")) { fwrite(buf.data(), 1, std::min<uint32_t>(n, in->UncompressedSize ? in->UncompressedSize : n), f); fclose(f); }
+        }
+        if (ix) fclose(ix);
+    }
+
+    // Maya: the translated text records, made from the original ones
+    TextOverrides.clear();
+    for (uint32_t i = 0; i < NumberOfIndices; i++)
+    {
+        const uint32_t key = IndexFileBuffer[i].RecordKey;
+        if (!gametext::has(key)) continue;
+        int32_t h = RecordOpen(key);
+        if (h < 0) continue;
+        std::string orig(RecordGetSize(h) + 16, '\0');
+        uint32_t n = RecordRead(h, (uint8_t *)&orig[0], (uint32_t)orig.size() - 16);
+        RecordClose(h);
+        orig.resize(std::min<uint32_t>(n, IndexFileBuffer[i].UncompressedSize ? IndexFileBuffer[i].UncompressedSize : n));
+        std::string t = gametext::apply(key, orig);
+        if (!t.empty()) TextOverrides[key] = std::move(t);
+    }
 
 #ifdef DEBUG_DATABASE
     eprintf("OK\n");
@@ -619,6 +670,33 @@ uint32_t CCALL RecordRead(int32_t RecordHandle, uint8_t *ReadBuffer, uint32_t Nu
     DatabaseNumber = Index->DatabaseNumber;
     DataFILE = DatabaseFiles[DatabaseNumber].File;
 
+    // Maya: a translated text record, from memory
+    {
+        auto ov = TextOverrides.find(Index->RecordKey);
+        if (ov != TextOverrides.end())
+        {
+            const uint32_t size = (uint32_t)ov->second.size();
+            uint32_t at = Record->Offset;
+            switch (Record->NewWhence)
+            {
+                case 0: at = Record->NewOffset; break;
+                case 1: at += Record->NewOffset; break;
+                case 2: at = size + Record->NewOffset; break;
+            }
+            Record->NewWhence = -1;
+            if (at > size) at = size;
+            if (NumberOfBytes > size - at) NumberOfBytes = size - at;
+            memcpy(ReadBuffer, ov->second.data() + at, NumberOfBytes);
+            Record->Offset = at + NumberOfBytes;
+#ifdef _WIN32
+            LeaveCriticalSection(&CriticalSection);
+#else
+            pthread_mutex_unlock(&Mutex);
+#endif
+            return NumberOfBytes;
+        }
+    }
+
     FileOffset = Record->Offset;
     switch (Record->NewWhence)
     {
@@ -764,12 +842,20 @@ uint32_t CCALL RecordGetSize(int32_t RecordHandle)
 #ifdef DEBUG_DATABASE
     eprintf("(Compression: %i) - ", Index->CompressionType);
 #endif
+    auto ov = TextOverrides.find(Index->RecordKey);
+    if (ov != TextOverrides.end())
+    {
+        result = (uint32_t)ov->second.size();
+    }
+    else
+    {
     if (Index->CompressionType == 1)
     {
         result = 3;
     }
 
     result += Index->UncompressedSize;
+    }
 
     // finally
 #ifdef _WIN32
@@ -1403,7 +1489,6 @@ loc_446A06:
 // ---------------------------------------------------------------- Maya: save states
 // The open records (their positions) and the level iterator; the database files stay open.
 
-#include <string>
 
 void DataFiles_SaveState(std::string &out)
 {

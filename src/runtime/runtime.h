@@ -15,6 +15,7 @@ struct Options {
     bool point_sounds = true;
     bool run_default = false;   // characters run by default
     bool preselect = false;     // right click preselects characters in combat (not implemented yet)
+    std::string text_file;      // a translation of the game's text: a file or gametext::kBuiltinPtbr; "": English
 };
 
 // Checks that `dir` holds a version 1.04 septerra.exe and the data files.

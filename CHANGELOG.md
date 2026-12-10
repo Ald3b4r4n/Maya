@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 - 2026-12-10
+
+- **The game in Brazilian Portuguese**: dialogue, menus, items, skills, places and
+  battles, about 6,400 strings. *Settings > Game text*: *Same as menu* (the default),
+  English or Português; it takes effect at the next start of the game. The game's font
+  gets the letters ã, õ, Ã and Õ it lacked. Equipment names are kept short so they fit
+  the game's lists. A save state keeps the text the game had loaded when it was saved.
+
 ## 0.4.0 - 2026-12-10
 
 - **Save states**: the whole game at one moment, saved or loaded in under a second,

@@ -195,7 +195,10 @@ const Pair kPt[] = {
     // settings
     {"LANGUAGE", "IDIOMA"},
     {"Menu language", "Idioma do menu"},
-    {"Maya's menus and buttons. The game's own text stays in English.", "Menus e botões do Maya. O texto do próprio jogo continua em inglês."},
+    {"Maya's menus and buttons.", "Menus e botões do Maya."},
+    {"Game text", "Texto do jogo"},
+    {"The game's dialogue, menus and items. Next start.", "Diálogos, menus e itens do jogo. Na próxima vez."},
+    {"Same as menu", "Igual ao menu"},
     {"System", "Sistema"},
     {"Filter", "Filtro"},
     {"Pixel: sharp pixels. Smooth: softened. Sharp: crisp, without uneven pixels. FSR: AMD FidelityFX Super Resolution, up to the screen's resolution (HD, Full HD and more). xBR: smooth edges. CRT: an old monitor's scanlines.",

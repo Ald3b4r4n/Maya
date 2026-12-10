@@ -33,6 +33,7 @@ const Field kFields[] = {
     F_BOOL("point_sounds", point_sounds),
     F_BOOL("run_default", run_default),
     F_INT("language", language, 0, 2),
+    F_INT("game_language", game_language, 0, 2),
     F_BOOL("movies", movies),
     F_BOOL("intro", intro),
     F_BOOL("fullscreen", fullscreen),

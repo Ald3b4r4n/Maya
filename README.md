@@ -9,13 +9,17 @@ that folder and runs it, unchanged, on its own x86 interpreter. The Windows func
 the game calls (graphics, sound, files, input) are answered by
 [SR-Septerra](https://github.com/M-HT/SR)'s reimplementation, on SDL 3.
 
+Maya also carries a fan translation of the game's text (dialogue, menus, items) into
+Brazilian Portuguese, in [`lang/maya-ptbr.txt`](lang/maya-ptbr.txt). It replaces the
+English strings of your copy while the game runs; your files are not changed.
+
 > Not affiliated with, endorsed by or connected to Valkyrie Studios, TopWare
 > Interactive or GOG.com. "Septerra Core" is a trademark of its respective owners and
 > is used here only to identify the software this project is compatible with.
 
 ## Status
 
-**0.3.0, beta.** The game starts, plays its movies, its title screen, the new game and
+**0.5.0, beta.** The game starts, plays its movies, its title screen, the new game and
 the first scenes with music and sound on Windows; the Android version uses the same program.
 Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 
@@ -27,6 +31,7 @@ Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 | QuickTime movies (Cinepak video, IMA4 sound) | done (Maya's own decoder) |
 | Launcher / in-game menu, cheats, settings, About and updates | done |
 | Android (arm64): touch controls, Bluetooth/USB controllers | done (beta) |
+| Game text in Brazilian Portuguese (with ã, õ added to the game's font) | done, beta: tell us about typos or text that does not fit |
 
 Please report anything that looks or sounds wrong, with the place in the game.
 
@@ -112,7 +117,7 @@ runs. **F6** / **F9** save / load the quick state, **F10** opens Maya's menu, **
 | Save states | A quick slot and five more: save or load the whole game at any moment, with a picture of it |
 | Cheats | Infinite hit points, full core charge in battle, enemy status, enemy line of sight, money (set or infinite), consumables that never run out, add items (not the story's items nor the Fate Cards), hide text, the game's frame counter |
 | Controls | Touch controls (Android), controller and keyboard reference, stick dead zone, pointer speed |
-| Settings | Menu language (Português / English), filter (pixel / smooth / sharp / FSR / xBR / CRT), 4:3 or stretched, full screen, window size, V-Sync, FPS counter, volume, sound effects, ambient sounds, run by default |
+| Settings | Menu language (Português / English), game text (English / Português), filter (pixel / smooth / sharp / FSR / xBR / CRT), 4:3 or stretched, full screen, window size, V-Sync, FPS counter, volume, sound effects, ambient sounds, run by default |
 | About | Version, updates, source code, the developer, credits, responsible use |
 
 Settings live in `maya.ini` next to `Maya.exe` (on Android, in the app's folder of the

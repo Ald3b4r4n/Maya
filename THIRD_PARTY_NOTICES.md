@@ -23,7 +23,10 @@ of the Windows functions the game calls. The changes made for Maya:
 - SDL 3 in place of SDL 2 for sound (`sdl2_audio_compat.h`), and the window, input
   and timing go through Maya's frontend (`host.cpp`, `ddraw.cpp`, `user32.cpp`);
 - the Miles Sound System music is decoded with minimp3 (`mss_minimp3.cpp`), and the
-  QuickTime movies are skipped for now (`qtml_stub.cpp`).
+  QuickTime movies are played by Maya's own reader of their formats, Cinepak and IMA4
+  (`qtml.cpp`, in place of SR's QTML.c, which used libquicktime);
+- the database file path given to the game is copied into its 32-bit memory
+  (`Game-DataFiles.c`).
 
 SR's translated game code (its `*.llasm` files) is not part of Maya: Maya contains no
 code or data of the game.

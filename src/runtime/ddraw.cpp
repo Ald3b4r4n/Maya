@@ -292,10 +292,18 @@ uint32_t CCALL IDirectDrawSurface_Blt_c(struct IDirectDrawSurface_c* t, struct _
         if (fill_first && !key) fill(d, dr, 0);
     }
     if (clip(sx, sy, dx, dy, w, h, src->w, src->h, d->w, d->h)) {
-        for (int y = 0; y < h; y++) {
+        // A surface copied onto itself (the game scrolls its background this way): when
+        // the picture moves down, copy the rows bottom up, and when it moves right on the
+        // same rows, copy the pixels right to left, so no row is read after it was written.
+        const bool same = src->pixels == d->pixels;
+        const bool up = same && dy > sy;
+        const bool rtl = same && dy == sy && dx > sx;
+        for (int k = 0; k < h; k++) {
+            const int y = up ? h - 1 - k : k;
             const uint16_t* s = reinterpret_cast<const uint16_t*>(reinterpret_cast<const uint8_t*>(src->pixels) + (size_t)(sy + y) * src->pitch) + sx;
             uint16_t* p = reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(d->pixels) + (size_t)(dy + y) * d->pitch) + dx;
             if (!key) std::memmove(p, s, (size_t)w * 2);
+            else if (rtl) { for (int x = w - 1; x >= 0; x--) if (s[x] != ck) p[x] = s[x]; }
             else for (int x = 0; x < w; x++) if (s[x] != ck) p[x] = s[x];
         }
     }

@@ -32,6 +32,8 @@ const Field kFields[] = {
     F_BOOL("sounds", sounds),
     F_BOOL("point_sounds", point_sounds),
     F_BOOL("run_default", run_default),
+    F_BOOL("movies", movies),
+    F_BOOL("intro", intro),
     F_BOOL("fullscreen", fullscreen),
     F_INT("window_scale", window_scale, 1, 4),
     F_BOOL("vsync", vsync),

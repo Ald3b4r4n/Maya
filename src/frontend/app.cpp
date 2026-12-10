@@ -202,6 +202,8 @@ bool App::boot_game() {
     opt.sounds = cfg.sounds;
     opt.point_sounds = cfg.point_sounds;
     opt.run_default = cfg.run_default;
+    opt.movies = cfg.movies;
+    opt.intro = cfg.intro;
     cheats::install();
     cheats::apply(cfg);
     std::string err;
@@ -410,7 +412,9 @@ int run_app(int argc, char* argv[]) {
     if (std::getenv("MAYA_PLAY")) app.req_boot = true;
     int shot_n = 0;
     const Uint64 t_start = SDL_GetTicks();
-    Uint64 next_shot = t_start + 2000, game_t0 = 0;
+    // MAYA_SHOT_MS: capture interval (default 2000); MAYA_SHOT_FROM: first capture, in ms after start
+    const Uint64 shot_ms = std::getenv("MAYA_SHOT_MS") ? std::max(16, std::atoi(std::getenv("MAYA_SHOT_MS"))) : 2000;
+    Uint64 next_shot = t_start + (std::getenv("MAYA_SHOT_FROM") ? std::atoi(std::getenv("MAYA_SHOT_FROM")) : shot_ms), game_t0 = 0;
     Uint64 fps_t0 = SDL_GetTicksNS();
     uint64_t fps_seq = 0;
     Uint64 last = SDL_GetTicksNS();
@@ -614,10 +618,10 @@ int run_app(int argc, char* argv[]) {
 
         // Development captures
         if ((shot || ui_shot) && SDL_GetTicks() >= next_shot) {
-            next_shot += 2000;
+            next_shot += shot_ms;
             char path[600];
             if (shot && app.booted) {
-                std::snprintf(path, sizeof path, "%s%02d.bmp", shot, shot_n);
+                std::snprintf(path, sizeof path, "%s%04d.bmp", shot, shot_n);
                 SDL_Surface* s = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_RGB565, app.frame.data(), 640 * 2);
                 SDL_SaveBMP(s, path);
                 SDL_DestroySurface(s);

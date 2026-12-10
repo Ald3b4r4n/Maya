@@ -451,6 +451,7 @@ bool start(const Options& opt, std::string& error) {
         char* argv[] = {arg0, nullptr};
         ReadConfiguration(1, argv);
         Option_MoviesPlay = opt.movies;
+        Intro_Play = opt.intro ? 1 : 0;
         Option_SoundsPlay = opt.sounds;
         Option_PointSoundsPlay = opt.point_sounds;
         Option_DefaultMovement = opt.run_default ? 1 : 0;

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 - 2026-12-10
+
+- The game's movies play: the logos and the opening at start, and the story movies
+  (QuickTime: Cinepak video and IMA4 sound, decoded by Maya). A key, a click or a tap
+  skips one; Settings → Game can turn them, or just the opening ones, off. They stop
+  with the game while Maya's menu is open.
+- Fixed: the background was drawn as diagonal streaks while the view scrolls into a
+  new place (for example going into Maya's house at the start). DirectDraw copies of
+  a surface onto itself now go in the right direction.
+- Fixed: with the movies on, the game crashed at start (the movie file's path was given
+  to the 32-bit game as a 64-bit address).
+
 ## 0.1.0 - 2026-12-09
 
 First public version (beta).

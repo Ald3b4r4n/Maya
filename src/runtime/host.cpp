@@ -88,6 +88,9 @@ bool take_frame(uint16_t* dst, uint64_t& seq) {
 }
 
 // ---------------------------------------------------------------- input
+std::atomic<uint32_t> g_clicks{0};
+uint32_t clicks() { return g_clicks; }
+
 void push_event(const Event& e) {
     if (e.type == EV_MOUSE_MOVE || e.type == EV_MOUSE_BUTTON) {
         g_mouse_x = e.x < 0 ? 0 : e.x >= kGameW ? kGameW - 1 : e.x;
@@ -96,6 +99,7 @@ void push_event(const Event& e) {
     if (e.type == EV_MOUSE_BUTTON) {
         static const int vk[3] = {1, 2, 4};  // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
         if (e.button >= 0 && e.button < 3) g_keys[vk[e.button]] = e.down;
+        if (e.down) g_clicks++;
     }
     if (e.type == EV_KEY && e.vkey > 0 && e.vkey < 256) g_keys[e.vkey] = e.down;
     {

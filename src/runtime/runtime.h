@@ -9,7 +9,8 @@ namespace runtime {
 struct Options {
     std::string game_dir;       // folder with septerra.exe and the .db files (ends with a separator)
     std::string save_dir;       // where the game's saves go
-    bool movies = false;        // play the QuickTime movies
+    bool movies = true;         // play the QuickTime movies
+    bool intro = true;          // and the ones at start (publisher logos, opening)
     bool sounds = true;
     bool point_sounds = true;
     bool run_default = false;   // characters run by default

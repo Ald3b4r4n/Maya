@@ -71,7 +71,7 @@ add_library(mayacore STATIC
   src/runtime/ddraw.cpp
   src/runtime/host.cpp
   src/runtime/mss_minimp3.cpp
-  src/runtime/qtml_stub.cpp
+  src/runtime/qtml.cpp
   src/runtime/user32.cpp)
 target_include_directories(mayacore PUBLIC src PRIVATE src/runtime ${minimp3_SOURCE_DIR})
 target_link_libraries(mayacore PUBLIC SDL3::SDL3-static)

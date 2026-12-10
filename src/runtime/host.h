@@ -35,6 +35,7 @@ bool pop_event(Event& e, bool remove, bool wait);
 // Current pointer position in game coordinates
 void mouse_pos(int& x, int& y);
 bool key_down(int vkey);
+uint32_t clicks();               // mouse button presses so far
 
 // ---------------------------------------------------------------- time and pause
 // Milliseconds since start, stopped while the game is paused (menu open).

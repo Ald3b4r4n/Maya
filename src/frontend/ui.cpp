@@ -1015,8 +1015,10 @@ void page_settings(App& app) {
     if (begin_rows("game")) {
         row("Run by default", "The party runs instead of walking. Next start.");
         dirty |= toggle("##run", &c.run_default);
-        row("Movies", "The QuickTime movies are not played yet: the game skips them.");
-        muted("Coming in a later version");
+        row("Movies", "The game's movies. A key, a click or a tap skips one. Next start.");
+        dirty |= toggle("##mov", &c.movies);
+        row("Opening movies", "The logos and the opening movie when the game starts. Next start.");
+        dirty |= toggle("##intro", &c.intro);
         ImGui::EndTable();
     }
     if (dirty) app.save_cfg();

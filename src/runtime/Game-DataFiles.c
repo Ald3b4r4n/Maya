@@ -27,6 +27,7 @@
 #include <inttypes.h>
 #endif
 #include "Game-DataFiles.h"
+#include "Game-Memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -532,11 +533,20 @@ const char * CCALL RecordGetDataFilePathAndOffset(uint32_t RecordKey, uint32_t *
         }
         else
         {
+            // Maya: the game is 32-bit and this table is not in its memory: give it a copy there
+            static char *GuestPaths[255];
             RecordClose(RecordHandle);
 #ifdef DEBUG_DATABASE
             eprintf("%s\n", DatabaseFiles[DatabaseNumber].Path);
 #endif
-            return DatabaseFiles[DatabaseNumber].Path;
+            if (GuestPaths[DatabaseNumber] == NULL)
+            {
+                size_t n = strlen(DatabaseFiles[DatabaseNumber].Path) + 1;
+                GuestPaths[DatabaseNumber] = (char *)x86_malloc((unsigned int)n);
+                if (GuestPaths[DatabaseNumber] == NULL) return NULL;
+                memcpy(GuestPaths[DatabaseNumber], DatabaseFiles[DatabaseNumber].Path, n);
+            }
+            return GuestPaths[DatabaseNumber];
         }
     }
 }

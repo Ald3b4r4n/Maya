@@ -15,8 +15,8 @@ the game calls (graphics, sound, files, input) are answered by
 
 ## Status
 
-**0.1.0, beta.** The game starts, plays its title screen, the new game and the first
-scenes with music and sound on Windows; the Android version uses the same program.
+**0.2.0, beta.** The game starts, plays its movies, its title screen, the new game and
+the first scenes with music and sound on Windows; the Android version uses the same program.
 Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 
 | Component | State |
@@ -24,7 +24,7 @@ Development is tracked in [CHANGELOG.md](CHANGELOG.md).
 | x86 interpreter (i386 + x87 FPU), hooks into the game's imports | done, unit-tested |
 | Windows API layer (SR-Septerra): DirectDraw, DirectSound, files, registry, timers | done |
 | Music (Miles Sound System MP3 streams), sound effects | done (minimp3) |
-| QuickTime movies | not yet: the game skips them |
+| QuickTime movies (Cinepak video, IMA4 sound) | done (Maya's own decoder) |
 | Launcher / in-game menu, cheats, settings, About and updates | done |
 | Android (arm64): touch controls, Bluetooth/USB controllers | done (beta) |
 
@@ -146,7 +146,7 @@ repository.
 |---|---|
 | `MAYA_PLAY=1` | Start the game at once |
 | `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game |
-| `MAYA_SHOT=prefix` / `MAYA_UI_SHOT=prefix` | Save the game picture / the window every 2 s |
+| `MAYA_SHOT=prefix` / `MAYA_UI_SHOT=prefix` | Save the game picture / the window every 2 s (`MAYA_SHOT_MS`: interval, `MAYA_SHOT_FROM`: first one, in ms) |
 | `MAYA_EXIT_AT=s` | Quit after s seconds |
 | `MAYA_TOUCH_SIM=1`, `MAYA_UI_WINDOW=WxH` | The mouse plays a finger, in a phone-shaped window |
 

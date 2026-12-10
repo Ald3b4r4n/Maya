@@ -19,6 +19,8 @@ struct Config {
     bool sounds = true;
     bool point_sounds = true;   // ambient sounds placed in the scene
     bool run_default = false;   // characters run instead of walking
+    bool movies = true;         // the game's movies
+    bool intro = true;          // the movies at start (logos, opening)
 
     // Display
     bool fullscreen = false;

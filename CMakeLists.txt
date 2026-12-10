@@ -44,6 +44,13 @@ FetchContent_Declare(minimp3
   SOURCE_SUBDIR no-cmake)
 FetchContent_MakeAvailable(minimp3)
 
+# stb_image (public domain / MIT): decodes the menu's art (JPEG)
+FetchContent_Declare(stb
+  GIT_REPOSITORY https://github.com/nothings/stb.git
+  GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+  SOURCE_SUBDIR no-cmake)
+FetchContent_MakeAvailable(stb)
+
 # The game runtime: the i386 interpreter and the Windows functions the game calls.
 # The Windows functions come from SR-Septerra by Roman Pauer (MIT), compiled as C++.
 set(SR_SOURCES
@@ -100,12 +107,14 @@ endif()
 target_sources(Maya PRIVATE
   src/frontend/app.cpp
   src/frontend/cheats.cpp
+  src/frontend/gpu_filters.cpp
+  src/frontend/i18n.cpp
   src/frontend/config.cpp
   src/frontend/keymap.cpp
   src/frontend/touch.cpp
   src/frontend/touch_menu.cpp
   src/frontend/ui.cpp)
-target_include_directories(Maya PRIVATE src)
+target_include_directories(Maya PRIVATE src ${stb_SOURCE_DIR})
 target_link_libraries(Maya PRIVATE mayacore imgui)
 if(MSVC)
   target_compile_options(Maya PRIVATE /utf-8 /EHsc)

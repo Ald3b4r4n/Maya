@@ -2,6 +2,7 @@
 // Adapted from ThunderMan's launcher (same author, same look).
 #include "frontend/app.h"
 #include "frontend/cheats.h"
+#include "frontend/i18n.h"
 #include "frontend/path_util.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -19,6 +20,13 @@
 #include <ctime>
 #include <filesystem>
 #include <vector>
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#define STBI_NO_THREAD_LOCALS
+#include "stb_image.h"
+#include "frontend/res/maya_art.h"
 
 namespace maya {
 
@@ -280,11 +288,72 @@ void card_label(App& app, const char* text) {
     ImGui::PopFont();
 }
 
-// The Maya mark: a lit core with a shell ring around it, on a violet-to-blue tile.
+// The art of Maya (art/maya.jpg, 600 x 800 inside the program), made a texture once
+SDL_Texture* g_art = nullptr;
+float g_art_aspect = 0.75f;
+
+void load_art(SDL_Renderer* ren) {
+    static bool tried = false;
+    if (tried || !ren) return;
+    tried = true;
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = stbi_load_from_memory(res::maya_art_jpg, int(sizeof(res::maya_art_jpg)), &w, &h, &n, 4);
+    if (!px) return;
+    g_art = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (g_art) {
+        SDL_UpdateTexture(g_art, nullptr, px, w * 4);
+        SDL_SetTextureBlendMode(g_art, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(g_art, SDL_SCALEMODE_LINEAR);
+        g_art_aspect = float(w) / float(h);
+    }
+    stbi_image_free(px);
+}
+
+ImTextureID art_id() { return ImTextureID(intptr_t(g_art)); }
+
+// Maya at the right of the window, her left edge fading into the backdrop
+void draw_art(ImDrawList* dl, ImVec2 a, ImVec2 b) {
+    if (!g_art) return;
+    const float h = b.y - a.y, w = std::min(h * g_art_aspect, (b.x - a.x) * 0.62f);
+    // the picture keeps its shape: crop its sides when the space is narrow
+    const float vis = w / (h * g_art_aspect), u0 = 0.5f - vis * 0.5f + (1.0f - vis) * 0.2f, u1 = u0 + vis;
+    const ImVec2 p(b.x - w, a.y);
+    // a grid of quads whose alpha falls to 0 at the left and bottom edges
+    const int nx = 8, ny = 8;
+    auto alpha = [&](float fx, float fy) {
+        const float l = std::clamp(fx / 0.45f, 0.0f, 1.0f), d = std::clamp((1.0f - fy) / 0.22f, 0.0f, 1.0f);
+        const float k = l * l * (3 - 2 * l) * (d * d * (3 - 2 * d));
+        return rgba(255, 255, 255, int(235 * k));
+    };
+    dl->PushTexture(art_id());
+    dl->PrimReserve(nx * ny * 6, (nx + 1) * (ny + 1));
+    const ImDrawIdx base = ImDrawIdx(dl->_VtxCurrentIdx);
+    for (int j = 0; j <= ny; j++)
+        for (int i = 0; i <= nx; i++) {
+            const float fx = float(i) / nx, fy = float(j) / ny;
+            dl->PrimWriteVtx(ImVec2(p.x + w * fx, p.y + h * fy), ImVec2(u0 + (u1 - u0) * fx, fy), alpha(fx, fy));
+        }
+    for (int j = 0; j < ny; j++)
+        for (int i = 0; i < nx; i++) {
+            const ImDrawIdx v = ImDrawIdx(base + j * (nx + 1) + i);
+            dl->PrimWriteIdx(v); dl->PrimWriteIdx(ImDrawIdx(v + 1)); dl->PrimWriteIdx(ImDrawIdx(v + nx + 2));
+            dl->PrimWriteIdx(v); dl->PrimWriteIdx(ImDrawIdx(v + nx + 2)); dl->PrimWriteIdx(ImDrawIdx(v + nx + 1));
+        }
+    dl->PopTexture();
+}
+
+// The Maya mark: her face on a rounded tile with a violet rim.
 void draw_logo(ImDrawList* dl, ImVec2 p, float s) {
     const ImVec2 q(p.x + s, p.y + s);
     const float round = s * 0.26f;
     glow(dl, p, q, round, s * 0.22f, 130, 96, 255, 110);
+    if (g_art) {
+        // the face in art/maya.jpg: (300, 175) - (540, 415) of 864 x 1152
+        dl->AddImageRounded(art_id(), p, q, ImVec2(300 / 864.0f, 175 / 1152.0f), ImVec2(540 / 864.0f, 415 / 1152.0f),
+                            rgba(255, 255, 255), round);
+        dl->AddRect(p, q, rgba(170, 130, 255, 230), round, std::max(1.2f, s * 0.035f));
+        return;
+    }
     fill_gradient(dl, p, q, rgba(156, 96, 255), rgba(52, 120, 255), round, ImVec2(1, 1));
     dl->AddRectFilled(ImVec2(p.x + s * 0.08f, p.y + s * 0.06f), ImVec2(q.x - s * 0.08f, p.y + s * 0.46f), rgba(255, 255, 255, 30), round * 0.8f);
     dl->AddRect(p, q, rgba(220, 210, 255, 120), round, 1.2f);
@@ -598,8 +667,8 @@ void update_progress(App& app, const UpdateView& u) {
     dl->AddRect(p, q, kRim, r, 1.0f);
     ImGui::Dummy(size);
     char buf[64];
-    if (u.progress >= 0) std::snprintf(buf, sizeof(buf), "Downloading  %d%%", u.progress / 10);
-    else std::snprintf(buf, sizeof(buf), "Downloading...");
+    if (u.progress >= 0) std::snprintf(buf, sizeof(buf), tr("Downloading  %d%%"), u.progress / 10);
+    else std::snprintf(buf, sizeof(buf), tr("Downloading..."));
     muted("%s", buf);
 }
 
@@ -613,7 +682,7 @@ void update_actions(App& app, const UpdateView& u, bool* later) {
         break;
     case UPD_INSTALLING:
         ImGui::PushStyleColor(ImGuiCol_Text, kAccent);
-        ImGui::TextUnformatted("Waiting for the installer: confirm the update on the Android screen.");
+        ImGui::TextUnformatted(tr("Waiting for the installer: confirm the update on the Android screen."));
         ImGui::PopStyleColor();
         break;
     case UPD_AVAILABLE:
@@ -626,12 +695,12 @@ void update_actions(App& app, const UpdateView& u, bool* later) {
             ImGui::PopStyleColor();
         }
         const float bw = std::min(300 * s, ImGui::GetContentRegionAvail().x);
-        if (big_button(app, u.state == UPD_ERROR ? "Try again" : "Download and install", true,
+        if (big_button(app, u.state == UPD_ERROR ? tr("Try again") : tr("Download and install"), true,
                        ImVec2(bw, ImGui::GetFrameHeight() * 1.35f)))
             update_install();
         if (later) {
             ImGui::SameLine(0, 12 * s);
-            if (big_button(app, "Later", false, ImVec2(std::min(130 * s, ImGui::GetContentRegionAvail().x), ImGui::GetFrameHeight() * 1.35f)))
+            if (big_button(app, tr("Later"), false, ImVec2(std::min(130 * s, ImGui::GetContentRegionAvail().x), ImGui::GetFrameHeight() * 1.35f)))
                 *later = true;
         }
         break;
@@ -651,13 +720,13 @@ void update_banner(App& app) {
     if (!show) return;
     const float s = app.ui_scale;
     card_begin(app, "update", true);
-    card_label(app, "UPDATE AVAILABLE");
+    card_label(app, tr("UPDATE AVAILABLE"));
     ImGui::PushFont(app.font_bold, 20.0f);
     ImGui::Text("Maya %s", u.version.c_str());
     ImGui::PopFont();
     ImGui::SameLine(0, 10 * s);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3 * s);  // on the title's baseline
-    muted("you have %s", MAYA_VERSION);
+    muted(tr("you have %s"), MAYA_VERSION);
     update_notes_view(u, 3);
     ImGui::Dummy(ImVec2(0, 2 * s));
     bool later = false;
@@ -673,19 +742,19 @@ void update_panel(App& app) {
     const UpdateView& u = update_view();
     const float s = app.ui_scale;
     card_begin(app, "updates");
-    card_label(app, "UPDATES");
+    card_label(app, tr("UPDATES"));
     switch (u.state) {
-    case UPD_IDLE: muted("Maya %s. Looks for a new version on GitHub at start.", MAYA_VERSION); break;
-    case UPD_CHECKING: muted("Checking for updates..."); break;
+    case UPD_IDLE: muted(tr("Maya %s. Looks for a new version on GitHub at start."), MAYA_VERSION); break;
+    case UPD_CHECKING: muted(tr("Checking for updates...")); break;
     case UPD_CURRENT:
         ImGui::PushStyleColor(ImGuiCol_Text, kGood);
-        ImGui::Text("Maya %s is the latest version.", MAYA_VERSION);
+        ImGui::Text(tr("Maya %s is the latest version."), MAYA_VERSION);
         ImGui::PopStyleColor();
         break;
     default:
         if (!u.version.empty()) {
             ImGui::PushFont(app.font_bold, 18.0f);
-            ImGui::Text("Version %s is available", u.version.c_str());
+            ImGui::Text(tr("Version %s is available"), u.version.c_str());
             ImGui::PopFont();
             update_notes_view(u, 4);
         }
@@ -703,7 +772,7 @@ void update_panel(App& app) {
     ImGui::Dummy(ImVec2(0, 2 * s));
     const bool busy = u.state == UPD_CHECKING || u.state == UPD_DOWNLOADING || u.state == UPD_INSTALLING;
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button(u.state == UPD_CHECKING ? "Checking..." : "Check for updates")) update_check(true);
+    if (ImGui::Button(u.state == UPD_CHECKING ? tr("Checking...") : tr("Check for updates"))) update_check(true);
     ImGui::EndDisabled();
     card_end();
     ImGui::Dummy(ImVec2(0, 2 * s));
@@ -712,9 +781,9 @@ void update_panel(App& app) {
 
 std::string fmt_duration(int secs) {
     char buf[32];
-    if (secs >= 3600) std::snprintf(buf, sizeof(buf), "%d h %02d min", secs / 3600, (secs / 60) % 60);
-    else if (secs >= 60) std::snprintf(buf, sizeof(buf), "%d min", secs / 60);
-    else std::snprintf(buf, sizeof(buf), "%d s", secs);
+    if (secs >= 3600) std::snprintf(buf, sizeof(buf), tr("%d h %02d min"), secs / 3600, (secs / 60) % 60);
+    else if (secs >= 60) std::snprintf(buf, sizeof(buf), tr("%d min"), secs / 60);
+    else std::snprintf(buf, sizeof(buf), tr("%d s"), secs);
     return buf;
 }
 
@@ -738,16 +807,16 @@ void page_home(App& app) {
         ImGui::Dummy(ts);
     }
     ImGui::PopFont();
-    muted("Legacy of the Creator  \xC2\xB7  Windows version 1.04  \xC2\xB7  your own copy");
+    muted(tr("Legacy of the Creator  \xC2\xB7  Windows version 1.04  \xC2\xB7  your own copy"));
     ImGui::Dummy(ImVec2(0, 2 * s));
 
     // Status chips
     const int ch = cheats::count(c);
     const char* pad = app.pad ? SDL_GetGamepadName(app.pad) : nullptr;
     char buf[96];
-    chip(app, pad ? pad : app.touch_ui ? "Touch controls" : "Mouse and keyboard", pad ? rgba(90, 222, 150) : rgba(176, 150, 255));
+    chip(app, pad ? pad : app.touch_ui ? tr("Touch controls") : tr("Mouse and keyboard"), pad ? rgba(90, 222, 150) : rgba(176, 150, 255));
     ImGui::SameLine(0, 8 * s);
-    std::snprintf(buf, sizeof(buf), "%d cheat%s on", ch, ch == 1 ? "" : "s");
+    std::snprintf(buf, sizeof(buf), ch == 1 ? tr("%d cheat on") : tr("%d cheats on"), ch);
     chip(app, buf, ch ? rgba(255, 196, 80) : rgba(110, 112, 150));
     ImGui::SameLine(0, 8 * s);
     std::snprintf(buf, sizeof(buf), "Maya %s", MAYA_VERSION);
@@ -761,24 +830,24 @@ void page_home(App& app) {
     {
         const float x0 = ImGui::GetCursorPosX(), full = ImGui::GetContentRegionAvail().x;
         const float bw = std::min(220 * s, full * 0.4f);
-        card_label(app, "GAME FOLDER");
+        card_label(app, tr("GAME FOLDER"));
         ImGui::PushFont(app.font_bold, 19.0f);
         ImGui::PushStyleColor(ImGuiCol_Text, ready ? kText : kDanger);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(ready ? "Septerra Core 1.04 found" : c.game_dir.empty() ? "No folder chosen" : "Not usable");
+        ImGui::TextUnformatted(ready ? tr("Septerra Core 1.04 found") : c.game_dir.empty() ? tr("No folder chosen") : tr("Not usable"));
         ImGui::PopStyleColor();
         ImGui::PopFont();
         ImGui::SameLine(x0 + full - bw);
         ImGui::BeginDisabled(app.booted);
-        if (ImGui::Button(app.dialog_open ? "Choosing..." : "Choose folder...", ImVec2(bw, 0))) app.open_folder_dialog();
+        if (ImGui::Button(app.dialog_open ? tr("Choosing...") : tr("Choose folder..."), ImVec2(bw, 0))) app.open_folder_dialog();
         ImGui::EndDisabled();
         ImGui::PushTextWrapPos(x0 + full - bw - 16 * s);
         ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
         if (!c.game_dir.empty()) ImGui::TextUnformatted(c.game_dir.c_str());
         if (!ready) ImGui::TextUnformatted(app.game_check.c_str());
         if (c.game_dir.empty() || !ready)
-            ImGui::TextUnformatted("The folder where your Septerra Core is installed (the GOG.com version): septerra.exe and its "
-                                   ".db files. Maya runs that program; nothing leaves this device.");
+            ImGui::TextUnformatted(tr("The folder where your Septerra Core is installed (the GOG.com version): septerra.exe and its "
+                                   ".db files. Maya runs that program; nothing leaves this device."));
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
         if (!app.boot_error.empty()) {
@@ -792,26 +861,26 @@ void page_home(App& app) {
 
     // Last session
     card_begin(app, "last");
-    card_label(app, "LAST SESSION");
+    card_label(app, tr("LAST SESSION"));
     if (!c.last_played.empty()) {
         ImGui::TextUnformatted(c.last_played.c_str());
         ImGui::SameLine();
-        muted("\xC2\xB7  %s  \xC2\xB7  %s in all", fmt_duration(c.last_seconds).c_str(), fmt_duration(c.total_seconds).c_str());
+        muted(tr("\xC2\xB7  %s  \xC2\xB7  %s in all"), fmt_duration(c.last_seconds).c_str(), fmt_duration(c.total_seconds).c_str());
     } else {
-        muted("First run: choose the game folder, then press Play. Your saves stay in the game folder.");
+        muted(tr("First run: choose the game folder, then press Play. Your saves stay in the game folder."));
     }
     if (app.booted) {
         ImGui::PushStyleColor(ImGuiCol_Text, kAccent);
-        ImGui::Text("Playing for %s  \xC2\xB7  %.0f frames a second", fmt_duration(int(app.play_seconds)).c_str(), app.fps);
+        ImGui::Text(tr("Playing for %s  \xC2\xB7  %.0f frames a second"), fmt_duration(int(app.play_seconds)).c_str(), app.fps);
         ImGui::PopStyleColor();
     }
     card_end();
 
-    section_title(app, "PICTURE", "Applied immediately. More in Settings.");
-    static const char* const kFilters[FILTER_COUNT] = {"Pixel", "Smooth", "Sharp"};
+    section_title(app, tr("PICTURE"), tr("Applied immediately. More in Settings."));
+    const char* const kFilters[FILTER_COUNT] = {tr("Pixel"), tr("Smooth"), tr("Sharp"), "FSR", "xBR", "CRT"};
     if (segmented("filter", kFilters, FILTER_COUNT, &c.filter)) app.save_cfg();
     if (!app.touch_ui)
-        muted("F10 or the controller's View button: this menu  \xC2\xB7  F11: full screen");
+        muted(tr("F10 or the controller's View button: this menu  \xC2\xB7  F11: full screen"));
 
     // Action buttons, bottom right
     const ImVec2 play_size(270 * s, 74 * s);
@@ -824,24 +893,24 @@ void page_home(App& app) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail.x - play_size.x - small.x - gap - right);
         if (big_button(app, "Exit Maya", false, small)) ImGui::OpenPopup("exit?");
         ImGui::SameLine(0, gap);
-        const bool resume = big_button(app, "RESUME", true, play_size, true);
+        const bool resume = big_button(app, tr("RESUME"), true, play_size, true);
         if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
         if (resume) app.set_menu(false);
         if (ImGui::BeginPopupModal("exit?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
             ImGui::PushFont(app.font_bold, 18.0f);
-            ImGui::TextUnformatted("Exit Maya?");
+            ImGui::TextUnformatted(tr("Exit Maya?"));
             ImGui::PopFont();
-            muted("Progress since your last save in the game is lost.");
+            muted(tr("Progress since your last save in the game is lost."));
             ImGui::Dummy(ImVec2(0, 6 * s));
-            if (big_button(app, "Exit", true, ImVec2(150 * s, ImGui::GetFrameHeight() * 1.3f))) app.req_exit = true;
+            if (big_button(app, tr("Exit"), true, ImVec2(150 * s, ImGui::GetFrameHeight() * 1.3f))) app.req_exit = true;
             ImGui::SameLine(0, 10 * s);
-            if (big_button(app, "Cancel", false, ImVec2(150 * s, ImGui::GetFrameHeight() * 1.3f))) ImGui::CloseCurrentPopup();
+            if (big_button(app, tr("Cancel"), false, ImVec2(150 * s, ImGui::GetFrameHeight() * 1.3f))) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
     } else {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail.x - play_size.x - right);
         ImGui::BeginDisabled(!ready);
-        const bool play = big_button(app, "PLAY", true, play_size, true);
+        const bool play = big_button(app, tr("PLAY"), true, play_size, true);
         ImGui::EndDisabled();
         if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
         if (play) app.req_boot = true;
@@ -871,42 +940,42 @@ void cheat_card(App& app, const char* id, const char* title, const char* desc, b
 
 void page_cheats(App& app) {
     Config& c = app.cfg;
-    section_title(app, "BATTLE", "On or off at any time, also in the middle of a fight.");
-    cheat_card(app, "core", "Full core charge",
-               "The party's core gauge is always full in battle: every character can act at once, with level 3 skills.",
+    section_title(app, tr("BATTLE"), tr("On or off at any time, also in the middle of a fight."));
+    cheat_card(app, "core", tr("Full core charge"),
+               tr("The party's core gauge is always full in battle: every character can act at once, with level 3 skills."),
                &c.cheat_full_core);
-    cheat_card(app, "status", "Enemy status", "Shows the enemies' hit points and state over their heads.", &c.cheat_enemy_status);
-    cheat_card(app, "sight", "Enemy line of sight", "Shows where the enemies are looking: sneak past them, or pick your fights.",
+    cheat_card(app, "status", tr("Enemy status"), tr("Shows the enemies' hit points and state over their heads."), &c.cheat_enemy_status);
+    cheat_card(app, "sight", tr("Enemy line of sight"), tr("Shows where the enemies are looking: sneak past them, or pick your fights."),
                &c.cheat_enemy_sight);
-    section_title(app, "PICTURE");
-    cheat_card(app, "hide", "Hide text", "No dialogue boxes on screen: for clean screenshots. Remember to turn it off.",
+    section_title(app, tr("PICTURE"));
+    cheat_card(app, "hide", tr("Hide text"), tr("No dialogue boxes on screen: for clean screenshots. Remember to turn it off."),
                &c.cheat_hide_text);
-    cheat_card(app, "fps", "Game frame counter", "The game's own frames-per-second counter.", &c.cheat_fps);
+    cheat_card(app, "fps", tr("Game frame counter"), tr("The game's own frames-per-second counter."), &c.cheat_fps);
     ImGui::PushTextWrapPos(0.0f);
-    muted("Cheats change the game only while they are on; saves made with them on work without them.");
+    muted(tr("Cheats change the game only while they are on; saves made with them on work without them."));
     ImGui::PopTextWrapPos();
 }
 
 void touch_settings(App& app) {
     Config& c = app.cfg;
     bool dirty = false;
-    section_title(app, "TOUCH", "How a finger plays the mouse. The buttons beside the picture are the game's keys.");
+    section_title(app, tr("TOUCH"), tr("How a finger plays the mouse. The buttons beside the picture are the game's keys."));
     if (begin_rows("touch")) {
-        row("Show touch controls", "Off hides the buttons, for a controller.");
+        row(tr("Show touch controls"), tr("Off hides the buttons, for a controller."));
         dirty |= toggle("##touch", &c.touch_controls);
-        row("Pointer", "Direct: tap where to click, hold for a right click, drag to walk. Trackpad: slide to move the pointer, "
-            "tap to click, two fingers for a right click.");
-        static const char* const kModes[TOUCH_MODE_COUNT] = {"Direct", "Trackpad"};
+        row(tr("Pointer"), tr("Direct: tap where to click, hold for a right click, drag to walk. Trackpad: slide to move the pointer, "
+            "tap to click, two fingers for a right click."));
+        const char* const kModes[TOUCH_MODE_COUNT] = {tr("Direct"), tr("Trackpad")};
         dirty |= segmented("tmode", kModes, TOUCH_MODE_COUNT, &c.touch_mode);
-        row("Right click hold", "How long to hold for a right click (Direct).");
+        row(tr("Right click hold"), tr("How long to hold for a right click (Direct)."));
         dirty |= ImGui::SliderInt("##lp", &c.long_press_ms, 250, 1200, "%d ms");
-        row("Pointer speed", "Trackpad and controller sticks.");
+        row(tr("Pointer speed"), tr("Trackpad and controller sticks."));
         dirty |= ImGui::SliderInt("##ps", &c.pointer_speed, 25, 300, "%d%%");
-        row("Button size");
+        row(tr("Button size"));
         dirty |= ImGui::SliderInt("##tsize", &c.touch_size, 60, 160, "%d%%");
-        row("Opacity");
+        row(tr("Opacity"));
         dirty |= ImGui::SliderInt("##topa", &c.touch_opacity, 20, 100, "%d%%");
-        row("Vibration", "A short click on each button and right click.");
+        row(tr("Vibration"), tr("A short click on each button and right click."));
         dirty |= toggle("##thap", &c.haptics);
         ImGui::EndTable();
     }
@@ -932,40 +1001,42 @@ void key_table(const char* id, const char* const (*rows)[2], int n) {
 void page_controls(App& app) {
     Config& c = app.cfg;
     if (app.touch_ui) touch_settings(app);
-    section_title(app, "CONTROLLER", "Xbox layout; other controllers by position. The sticks move the pointer.");
-    static const char* const kPad[][2] = {
-        {"Left / right stick", "Move the pointer (LT held: slow and precise, RT held: fast)"},
-        {"A", "Left click (select, walk, talk)"},
-        {"B", "Right click (look, cancel)"},
-        {"X", "Esc (skip, back)"},
-        {"Y", "Enter"},
-        {"LB / RB / L3", "Party members 1 / 2 / 3 (Q / A / Y)"},
-        {"D-pad", "Skill / Card / Item / Equip (W / E / R / T)"},
-        {"R3", "Run / form party (Z)"},
-        {"Start", "The game's options (X)"},
-        {"View", "This menu"},
+    section_title(app, tr("CONTROLLER"), tr("Xbox layout; other controllers by position. The sticks move the pointer."));
+    const char* const kPad[][2] = {
+        {tr("Left / right stick"), tr("Move the pointer (LT held: slow and precise, RT held: fast)")},
+        {"A", tr("Left click (select, walk, talk)")},
+        {"B", tr("Right click (look, cancel)")},
+        {"X", tr("Esc (skip, back)")},
+        {"Y", tr("Party subscreens: stats, skills, cards, items, equipment (Space)")},
+        {tr("LB / RB / L3"), tr("Party members 1 / 2 / 3 (Q / A / Y)")},
+        {tr("D-pad"), tr("In the subscreens and in battle: Skill / Card / Item / Equip (W / E / R / T)")},
+        {"R3", tr("Enter")},
+        {"Start", tr("The game's options (X)")},
+        {"View", tr("This menu")},
     };
     key_table("pad", kPad, int(sizeof(kPad) / sizeof(kPad[0])));
     if (begin_rows("padopt")) {
-        row("Stick dead zone");
+        row(tr("Stick dead zone"));
         if (ImGui::SliderInt("##dz", &c.deadzone, 5, 60, "%d%%")) app.save_cfg();
         if (!app.touch_ui) {
-            row("Pointer speed");
+            row(tr("Pointer speed"));
             if (ImGui::SliderInt("##ps2", &c.pointer_speed, 25, 300, "%d%%")) app.save_cfg();
         }
         ImGui::EndTable();
     }
-    section_title(app, "KEYBOARD AND MOUSE", "As in the original game (septerra.ini in the game folder lists its keys).");
-    static const char* const kKeys[][2] = {
-        {"Left click", "Select, walk, talk, attack"},
-        {"Right click", "Look at, cancel"},
-        {"Q / A / Y", "Party members 1 / 2 / 3"},
-        {"W / E / R / T", "Skill / Card / Item / Equip"},
-        {"Z", "Run, form party"},
-        {"U / X", "Exit / options"},
-        {"Esc", "Skip, back"},
-        {"F10", "This menu (the game pauses)"},
-        {"F11, Alt+Enter", "Full screen"},
+    section_title(app, tr("KEYBOARD AND MOUSE"), tr("As in the original game (septerra.ini in the game folder lists its keys)."));
+    const char* const kKeys[][2] = {
+        {tr("Left click"), tr("Select, walk, talk, attack")},
+        {tr("Right click"), tr("Look at, cancel")},
+        {"Q / A / Y", tr("Party members 1 / 2 / 3")},
+        {tr("Space"), tr("Party subscreens (stats, skills, cards, items, equipment)")},
+        {"W / E / R / T", tr("In the subscreens and in battle: Skill / Card / Item / Equip")},
+        {"Tab", tr("Explore / map")},
+        {"Z", tr("Flee from battle, form the party")},
+        {"U / X", tr("Exit / the game's options (save, load)")},
+        {"Esc", tr("Skip, back")},
+        {"F10", tr("This menu (the game pauses)")},
+        {tr("F11, Alt+Enter"), tr("Full screen")},
     };
     key_table("keys", kKeys, int(sizeof(kKeys) / sizeof(kKeys[0])));
 }
@@ -973,51 +1044,76 @@ void page_controls(App& app) {
 void page_settings(App& app) {
     Config& c = app.cfg;
     bool dirty = false;
-    section_title(app, "PICTURE");
+    section_title(app, tr("LANGUAGE"));
+    if (begin_rows("lang")) {
+        row(tr("Menu language"), tr("Maya's menus and buttons. The game's own text stays in English."));
+        const char* const kLangs[LANG_COUNT] = {tr("System"), "English", "Portugu\xC3\xAAs"};
+        if (segmented("lang", kLangs, LANG_COUNT, &c.language)) {
+            set_language(c.language);
+            dirty = true;
+        }
+        ImGui::EndTable();
+    }
+    section_title(app, tr("PICTURE"));
     if (begin_rows("pic")) {
-        row("Filter", "Pixel: sharp pixels. Smooth: softened. Sharp: smooth, but crisp at large sizes.");
-        static const char* const kFilters[FILTER_COUNT] = {"Pixel", "Smooth", "Sharp"};
+        row(tr("Filter"), tr("Pixel: sharp pixels. Smooth: softened. Sharp: crisp, without uneven pixels. "
+                             "FSR: AMD FidelityFX Super Resolution, up to the screen's resolution (HD, Full HD and more). "
+                             "xBR: smooth edges. CRT: an old monitor's scanlines."));
+        const char* const kFilters[FILTER_COUNT] = {tr("Pixel"), tr("Smooth"), tr("Sharp"), "FSR", "xBR", "CRT"};
         dirty |= segmented("filter2", kFilters, FILTER_COUNT, &c.filter);
-        row("Shape", "4:3 as the game was made, or the whole screen.");
-        static const char* const kAspects[ASPECT_COUNT] = {"4:3", "Stretch"};
+        if (filter_needs_gpu(c.filter) && !app.gpu.ok()) {
+            ImGui::TableSetColumnIndex(0);
+            muted(tr("Not available on this device: %s. Sharp is used instead."), app.gpu_why.c_str());
+            ImGui::TableSetColumnIndex(1);
+        }
+        if (c.filter == FILTER_FSR) {
+            row(tr("FSR sharpness"));
+            dirty |= ImGui::SliderInt("##fsrs", &c.fsr_sharpness, 0, 100, "%d%%");
+        }
+        if (c.filter == FILTER_CRT) {
+            row(tr("CRT strength"));
+            dirty |= ImGui::SliderInt("##crtm", &c.crt_mask, 0, 100, "%d%%");
+        }
+        row(tr("Shape"), tr("4:3 as the game was made, or the whole screen."));
+        const char* const kAspects[ASPECT_COUNT] = {"4:3", tr("Stretch")};
         dirty |= segmented("aspect", kAspects, ASPECT_COUNT, &c.aspect);
 #if !defined(__ANDROID__)
-        row("Full screen", "F11 or Alt+Enter also switch it.");
+        row(tr("Full screen"), tr("F11 or Alt+Enter also switch it."));
         if (toggle("##fs", &c.fullscreen)) app.req_window = true;
-        row("Window size", "640 x 480 times this, when not in full screen.");
-        static const char* const kScales[] = {"1x", "2x", "3x", "4x"};
+        row(tr("Window size"), tr("640 x 480 times this, when not in full screen."));
+        const char* const kScales[] = {"1x", "2x", "3x", "4x"};
         int sc = std::clamp(c.window_scale, 1, 4) - 1;
         if (segmented("scale", kScales, 4, &sc)) {
             c.window_scale = sc + 1;
             app.req_window = true;
         }
 #endif
-        row("V-Sync", "Smooth motion; off lowers the delay a little.");
+        row(tr("V-Sync"), tr("Smooth motion; off lowers the delay a little."));
         if (toggle("##vs", &c.vsync)) app.req_window = true;
-        row("Frame counter", "Maya's frames per second, top left.");
+        row(tr("Frame counter"), tr("Maya's frames per second, top left."));
         dirty |= toggle("##fps", &c.show_fps);
         ImGui::EndTable();
     }
-    section_title(app, "SOUND");
+    section_title(app, tr("SOUND"));
     if (begin_rows("snd")) {
-        row("Volume");
+        row(tr("Volume"));
         if (ImGui::SliderInt("##vol", &c.volume, 0, 100, "%d%%")) {
             app.apply_audio();
             dirty = true;
         }
-        row("Sound effects", "Takes effect at the next start of the game.");
+        row(tr("Sound effects"), tr("Takes effect at the next start of the game."));
         dirty |= toggle("##sfx", &c.sounds);
-        row("Ambient sounds", "Sounds placed in the scenes (water, machines...). Next start.");
+        row(tr("Ambient sounds"), tr("Sounds placed in the scenes (water, machines...). Next start."));
         dirty |= toggle("##pts", &c.point_sounds);
         ImGui::EndTable();
     }
-    section_title(app, "GAME");
+    section_title(app, tr("GAME"));
     if (begin_rows("game")) {
-        row("Run by default", "The party runs instead of walking. Next start.");
+        row(tr("Run by default"), tr("The party runs instead of walking. Next start."));
         dirty |= toggle("##run", &c.run_default);
-        row("Movies", "The game's movies. A key, a click or a tap skips one. Next start.");
+        row(tr("Movies"), tr("The game's movies. A key, a click or a tap skips one. Next start."));
         dirty |= toggle("##mov", &c.movies);
-        row("Opening movies", "The logos and the opening movie when the game starts. Next start.");
+        row(tr("Opening movies"), tr("The logos and the opening movie when the game starts. Next start."));
         dirty |= toggle("##intro", &c.intro);
         ImGui::EndTable();
     }
@@ -1063,15 +1159,15 @@ void page_about(App& app) {
         dl->AddText(ImVec2(p.x + 94 * s, p.y + 22 * s), rgba(255, 255, 255), "Maya");
         ImGui::PopFont();
         char ver[96];
-        std::snprintf(ver, sizeof(ver), "version %s  \xC2\xB7  Septerra Core (Windows 1.04) on Android and Windows", MAYA_VERSION);
+        std::snprintf(ver, sizeof(ver), tr("version %s  \xC2\xB7  Septerra Core (Windows 1.04) on Android and Windows"), MAYA_VERSION);
         ImGui::PushFont(app.font_body, 14.0f);
         dl->AddText(ImVec2(p.x + 94 * s, p.y + 56 * s), rgba(230, 226, 255, 220), ver);
         ImGui::PopFont();
         ImGui::SetCursorScreenPos(ImVec2(p.x + 22 * s, p.y + 92 * s));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + full - 44 * s);
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 0.94f));
-        ImGui::TextUnformatted("Free and open source. Runs your own copy of Septerra Core on Android and Windows: "
-                               "the original program, unchanged, on Maya's own x86 interpreter. Everything stays on your device.");
+        ImGui::TextUnformatted(tr("Free and open source. Runs your own copy of Septerra Core on Android and Windows: "
+                               "the original program, unchanged, on Maya's own x86 interpreter. Everything stays on your device."));
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
         ImGui::SetCursorScreenPos(ImVec2(p.x + 22 * s, q.y - ImGui::GetFrameHeight() - 16 * s));
@@ -1091,7 +1187,7 @@ void page_about(App& app) {
     // Developer
     card_begin(app, "dev");
     {
-        card_label(app, "DEVELOPER");
+        card_label(app, tr("DEVELOPER"));
         ImGui::Dummy(ImVec2(0, 2 * s));
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1113,18 +1209,18 @@ void page_about(App& app) {
         ImGui::PushFont(app.font_bold, 20.0f);
         ImGui::TextUnformatted("Ant\xC3\xB4nio Rafael");
         ImGui::PopFont();
-        muted("Full Stack Developer");
+        muted(tr("Full Stack Developer"));
         ImGui::EndGroup();
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted("Full Stack developer focused on React, Node, Kotlin and SQL/NoSQL databases. Founder of "
+        ImGui::TextUnformatted(tr("Full Stack developer focused on React, Node, Kotlin and SQL/NoSQL databases. Founder of "
                                "AR Software Development, a software house that builds polished web systems, mobile apps, "
-                               "automations and MVPs.");
+                               "automations and MVPs."));
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0, 2 * s));
-        link_row(app, "Portfolio", "antoniorafael.com.br", kPortfolioUrl);
-        link_row(app, "AR Software Development", "arsoftwaredevelopment.com.br", kCompanyUrl);
+        link_row(app, tr("Portfolio"), "antoniorafael.com.br", kPortfolioUrl);
+        link_row(app, tr("AR Software Development"), "arsoftwaredevelopment.com.br", kCompanyUrl);
         ImGui::Dummy(ImVec2(0, 2 * s));
-        if (big_button(app, "I want an app like this", true, ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.35f)))
+        if (big_button(app, tr("I want an app like this"), true, ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.35f)))
             SDL_OpenURL(kCompanyUrl);
         ImGui::Dummy(ImVec2(0, 4 * s));
     }
@@ -1133,28 +1229,28 @@ void page_about(App& app) {
 
     // Credits
     card_begin(app, "credits");
-    card_label(app, "BUILT ON");
+    card_label(app, tr("BUILT ON"));
     ImGui::PushTextWrapPos(0.0f);
-    muted("The Windows functions the game calls come from SR-Septerra by Roman Pauer (MIT). Also SDL 3 (zlib), "
-          "Dear ImGui (MIT) and minimp3 (CC0). See THIRD_PARTY_NOTICES in the source.");
+    muted(tr("The Windows functions the game calls come from SR-Septerra by Roman Pauer (MIT). Also SDL 3 (zlib), "
+          "Dear ImGui (MIT), minimp3 (CC0), AMD FSR 1 (MIT) and xBR (MIT). See THIRD_PARTY_NOTICES in the source."));
     ImGui::PopTextWrapPos();
     card_end();
     ImGui::Dummy(ImVec2(0, 2 * s));
 
     // Responsible use
     card_begin(app, "legal");
-    card_label(app, "RESPONSIBLE USE");
+    card_label(app, tr("RESPONSIBLE USE"));
     ImGui::PushTextWrapPos(0.0f);
-    muted("Maya is an independent project, not affiliated with Valkyrie Studios, TopWare Interactive or GOG.com. It contains "
-          "no game code or data: play only your own copy of Septerra Core. Septerra Core is a trademark of its owners.");
+    muted(tr("Maya is an independent project, not affiliated with Valkyrie Studios, TopWare Interactive or GOG.com. It contains "
+          "no game code or data: play only your own copy of Septerra Core. Septerra Core is a trademark of its owners."));
     ImGui::PopTextWrapPos();
     card_end();
 
     // Footer: Made with a heart in Brazil
     {
         ImGui::Dummy(ImVec2(0, 8 * s));
-        const char* a = "Made with";
-        const char* b = "in Brazil";
+        const char* a = tr("Made with");
+        const char* b = tr("in Brazil");
         const ImVec2 sa = ImGui::CalcTextSize(a), sb = ImGui::CalcTextSize(b);
         const float hw = sa.y * 0.8f, gap = 6 * s, total = sa.x + gap + hw + gap + sb.x;
         const ImVec2 p(ImGui::GetCursorScreenPos().x + (full - total) * 0.5f, ImGui::GetCursorScreenPos().y);
@@ -1196,8 +1292,8 @@ void nav_item(App& app, int page) {
     const ImU32 col = sel ? rgba(255, 255, 255) : hov ? rgba(226, 228, 250) : rgba(150, 154, 198);
     draw_page_icon(dl, page, ImVec2(p.x + 31 * s, p.y + size.y * 0.5f), 9.0f * s, col);
     ImGui::PushFont(app.font_bold, 15.5f);
-    const ImVec2 ts = ImGui::CalcTextSize(kPageNames[page]);
-    dl->AddText(ImVec2(p.x + 54 * s, p.y + (size.y - ts.y) * 0.5f), col, kPageNames[page]);
+    const ImVec2 ts = ImGui::CalcTextSize(tr(kPageNames[page]));
+    dl->AddText(ImVec2(p.x + 54 * s, p.y + (size.y - ts.y) * 0.5f), col, tr(kPageNames[page]));
     ImGui::PopFont();
     ImGui::PopID();
 }
@@ -1231,27 +1327,27 @@ void folder_browser(App& app) {
         if (access != before) listed.clear();
     }
 
-    section_title(app, "CHOOSE THE GAME FOLDER", "The folder with septerra.exe and the .db files of your Septerra Core (copy it from "
-                                                 "your PC, from the GOG.com installation).");
+    section_title(app, tr("CHOOSE THE GAME FOLDER"), tr("The folder with septerra.exe and the .db files of your Septerra Core (copy it from "
+                                                 "your PC, from the GOG.com installation)."));
     if (!access) {
         ImGui::PushStyleColor(ImGuiCol_Text, kAccent);
-        ImGui::TextWrapped("Maya needs permission to read files to open the game folder in your storage.");
+        ImGui::TextWrapped(tr("Maya needs permission to read files to open the game folder in your storage."));
         ImGui::PopStyleColor();
-        if (ImGui::Button("Allow access to files", ImVec2(360 * s, 0))) android::request_file_access();
-        muted("Turn on \"Allow access to manage all files\" for Maya, then come back.");
+        if (ImGui::Button(tr("Allow access to files"), ImVec2(360 * s, 0))) android::request_file_access();
+        muted(tr("Turn on \"Allow access to manage all files\" for Maya, then come back."));
         ImGui::Dummy(ImVec2(0, 8 * s));
     }
     const std::string root = android::storage_root();
-    if (ImGui::Button("Up", ImVec2(110 * s, 0))) {
+    if (ImGui::Button(tr("Up"), ImVec2(110 * s, 0))) {
         const fs::path parent = u8_to_path(app.browse_dir).parent_path();
         if (!parent.empty()) app.browse_dir = path_to_u8(parent);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Storage", ImVec2(150 * s, 0))) app.browse_dir = root;
+    if (ImGui::Button(tr("Storage"), ImVec2(150 * s, 0))) app.browse_dir = root;
     ImGui::SameLine();
-    if (ImGui::Button("Download", ImVec2(160 * s, 0))) app.browse_dir = root + "/Download";
+    if (ImGui::Button(tr("Download"), ImVec2(160 * s, 0))) app.browse_dir = root + "/Download";
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(140 * s, 0))) app.browser_open = false;
+    if (ImGui::Button(tr("Cancel"), ImVec2(140 * s, 0))) app.browser_open = false;
     muted("%s", app.browse_dir.c_str());
 
     if (listed != app.browse_dir) {
@@ -1273,17 +1369,17 @@ void folder_browser(App& app) {
         here_ok = has_exe(listed);
     }
     if (here_ok) {
-        if (big_button(app, "Use this folder", true, ImVec2(std::min(360 * s, ImGui::GetContentRegionAvail().x), ImGui::GetFrameHeight() * 1.4f))) {
+        if (big_button(app, tr("Use this folder"), true, ImVec2(std::min(360 * s, ImGui::GetContentRegionAvail().x), ImGui::GetFrameHeight() * 1.4f))) {
             std::lock_guard<std::mutex> lk(app.dialog_mtx);
             app.dialog_result = app.browse_dir;
             app.dialog_done = true;
             app.browser_open = false;
         }
     } else {
-        muted("No septerra.exe here: open the game's folder.");
+        muted(tr("No septerra.exe here: open the game's folder."));
     }
     ImGui::BeginChild("files", ImVec2(0, 0), ImGuiChildFlags_Borders);
-    if (entries.empty()) muted(access ? "No folders here." : "Nothing to show yet.");
+    if (entries.empty()) muted(access ? tr("No folders here.") : tr("Nothing to show yet."));
     const float row_h = ImGui::GetFrameHeight() * 1.5f;
     for (const std::string& name : entries) {
         const std::string label = "[ ]  " + name;
@@ -1311,10 +1407,11 @@ void draw_menu(App& app) {
         bg->AddRectFilled(va, vb, rgba(6, 6, 18, 150));
     } else {
         draw_backdrop(bg, ImVec2(wp.x + side_w, va.y), vb, t);
+        draw_art(bg, ImVec2(wp.x + side_w, va.y), vb);
         if (app.page != PAGE_HOME) bg->AddRectFilled(ImVec2(wp.x + side_w, va.y), vb, rgba(9, 9, 22, 200));
         else
             bg->AddRectFilledMultiColor(ImVec2(wp.x + side_w, va.y), ImVec2(vb.x, va.y + vp->Size.y * 0.6f), rgba(9, 9, 22, 225),
-                                        rgba(9, 9, 22, 150), rgba(9, 9, 22, 0), rgba(9, 9, 22, 0));
+                                        rgba(9, 9, 22, 60), rgba(9, 9, 22, 0), rgba(9, 9, 22, 0));
     }
     bg->AddRectFilled(va, ImVec2(wp.x + side_w, vb.y), app.booted ? rgba(12, 11, 28, 236) : kSidebar);
     bg->AddRectFilledMultiColor(ImVec2(wp.x + side_w - 1, va.y), ImVec2(wp.x + side_w + 1, vb.y), rgba(150, 120, 255, 30),
@@ -1352,15 +1449,15 @@ void draw_menu(App& app) {
         dl->AddCircleFilled(ImVec2(f.x + 6 * s, f.y + 11 * s), 4 * s, pn ? rgba(90, 222, 150) : rgba(176, 150, 255));
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 18 * s);
         ImGui::PushFont(app.font_bold, 14.5f);
-        ImGui::TextUnformatted(pn ? "Controller ready" : app.touch_ui ? "Touch controls" : "Mouse and keyboard");
+        ImGui::TextUnformatted(pn ? tr("Controller ready") : app.touch_ui ? tr("Touch controls") : tr("Mouse and keyboard"));
         ImGui::PopFont();
         ImGui::PushFont(app.font_body, 12.5f);
         if (app.touch_ui) {
-            muted("%s", pn ? pn : "Pair a Bluetooth controller any time");
-            muted("v%s  \xC2\xB7  %s", MAYA_VERSION, app.booted ? "Back: return to game" : "Back / Menu: menu in game");
+            muted("%s", pn ? pn : tr("Pair a Bluetooth controller any time"));
+            muted("v%s  \xC2\xB7  %s", MAYA_VERSION, app.booted ? tr("Back: return to game") : tr("Back / Menu: menu in game"));
         } else {
-            muted("%s", pn ? pn : "Connect a controller any time");
-            muted("v%s  \xC2\xB7  %s", MAYA_VERSION, app.booted ? "F10 / View: back to game" : "F10 / View: menu in game");
+            muted("%s", pn ? pn : tr("Connect a controller any time"));
+            muted("v%s  \xC2\xB7  %s", MAYA_VERSION, app.booted ? tr("F10 / View: back to game") : tr("F10 / View: menu in game"));
         }
         ImGui::PopFont();
     }
@@ -1374,12 +1471,12 @@ void draw_menu(App& app) {
     {
         ImGui::Dummy(ImVec2(0, 12 * s));
         ImGui::PushFont(app.font_title, 22.0f);
-        ImGui::TextUnformatted(app.browser_open ? "Game folder" : kPageNames[app.page]);
+        ImGui::TextUnformatted(app.browser_open ? tr("Game folder") : tr(kPageNames[app.page]));
         ImGui::PopFont();
         ImGui::SameLine(0, 18 * s);
         ImGui::PushFont(app.font_body, 13.0f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 9 * s);
-        muted("%s", app.booted ? "paused" : app.game_check.empty() ? "ready" : "no game folder");
+        muted("%s", app.booted ? tr("paused") : app.game_check.empty() ? tr("ready") : tr("no game folder"));
         ImGui::PopFont();
         const ImVec2 lp = ImGui::GetCursorScreenPos();
         const float lw = ImGui::GetContentRegionAvail().x + 36 * s;
@@ -1458,9 +1555,14 @@ void App::ui_init() {
     ImGui::GetStyle().FontSizeBase = 17.0f;
 }
 
-void App::ui_shutdown() { ImGui::DestroyContext(); }
+void App::ui_shutdown() {
+    if (g_art) SDL_DestroyTexture(g_art);
+    g_art = nullptr;
+    ImGui::DestroyContext();
+}
 
 void App::ui_frame() {
+    load_art(ren);
     int ww = 0, wh = 0;
     SDL_GetWindowSize(win, &ww, &wh);
 #if defined(__ANDROID__)
@@ -1486,7 +1588,7 @@ void App::ui_frame() {
         const UpdateView& u = update_view();
         if (u.state == UPD_AVAILABLE && !u.version.empty() && u.version != announced) {
             announced = u.version;
-            show_toast("Maya " + u.version + " is available: Home > Download and install", 6.0);
+            show_toast("Maya " + u.version + tr(" is available: Home > Download and install"), 6.0);
         }
     }
     ImDrawList* fg = ImGui::GetForegroundDrawList();

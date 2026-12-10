@@ -71,6 +71,7 @@ jobs:
           Copy-Item build/_deps/sdl3-src/LICENSE.txt dist/$name/licenses/SDL3-LICENSE.txt
           Copy-Item build/_deps/imgui-src/LICENSE.txt dist/$name/licenses/DearImGui-LICENSE.txt
           Copy-Item build/_deps/minimp3-src/LICENSE dist/$name/licenses/minimp3-LICENSE.txt
+          Copy-Item build/_deps/stb-src/LICENSE dist/$name/licenses/stb-LICENSE.txt
           Copy-Item licenses/*.txt dist/$name/licenses/
           Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip -Force
 

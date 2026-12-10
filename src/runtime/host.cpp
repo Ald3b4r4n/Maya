@@ -89,6 +89,19 @@ bool take_frame(uint16_t* dst, uint64_t& seq) {
 
 // ---------------------------------------------------------------- input
 std::atomic<uint32_t> g_clicks{0};
+const int kButtonVk[3] = {1, 2, 4};  // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
+
+// The game reads all waiting messages, then plays a frame: a press and its release read
+// together (a tap, a touch button, a quick click) would leave no trace in that frame.
+// So a release reaches the game at least kMinHold after its press did.
+constexpr auto kMinHold = std::chrono::milliseconds(100);
+std::chrono::steady_clock::time_point g_pressed_at[256];
+
+int vk_of(const Event& e) {
+    if (e.type == EV_MOUSE_BUTTON) return (e.button >= 0 && e.button < 3) ? kButtonVk[e.button] : 0;
+    if (e.type == EV_KEY) return (e.vkey > 0 && e.vkey < 256) ? e.vkey : 0;
+    return 0;
+}
 uint32_t clicks() { return g_clicks; }
 
 void push_event(const Event& e) {
@@ -96,12 +109,12 @@ void push_event(const Event& e) {
         g_mouse_x = e.x < 0 ? 0 : e.x >= kGameW ? kGameW - 1 : e.x;
         g_mouse_y = e.y < 0 ? 0 : e.y >= kGameH ? kGameH - 1 : e.y;
     }
-    if (e.type == EV_MOUSE_BUTTON) {
-        static const int vk[3] = {1, 2, 4};  // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
-        if (e.button >= 0 && e.button < 3) g_keys[vk[e.button]] = e.down;
-        if (e.down) g_clicks++;
+    // a press shows in the key state at once, a release when the game reads it (pop_event)
+    if (e.type == EV_MOUSE_BUTTON && e.down) {
+        if (e.button >= 0 && e.button < 3) g_keys[kButtonVk[e.button]] = 1;
+        g_clicks++;
     }
-    if (e.type == EV_KEY && e.vkey > 0 && e.vkey < 256) g_keys[e.vkey] = e.down;
+    if (e.type == EV_KEY && e.down && e.vkey > 0 && e.vkey < 256) g_keys[e.vkey] = 1;
     {
         std::lock_guard<std::mutex> lk(g_ev_mtx);
         // coalesce mouse moves so a slow game does not fall behind the pointer
@@ -116,8 +129,23 @@ bool pop_event(Event& e, bool remove, bool wait) {
     std::unique_lock<std::mutex> lk(g_ev_mtx);
     for (;;) {
         if (!g_events.empty()) {
-            e = g_events.front();
-            if (remove) g_events.pop_front();
+            const Event& f = g_events.front();
+            const int vk = vk_of(f);
+            const auto now = std::chrono::steady_clock::now();
+            if (vk && !f.down && now - g_pressed_at[vk] < kMinHold) {
+                // too soon after its press: hold it (and what follows) back a little
+                if (!wait || g_quitting) return false;
+                g_ev_cv.wait_for(lk, kMinHold - (now - g_pressed_at[vk]));
+                continue;
+            }
+            e = f;
+            if (remove) {
+                g_events.pop_front();
+                if (vk) {
+                    if (e.down) g_pressed_at[vk] = now;
+                    else g_keys[vk] = 0;
+                }
+            }
             return true;
         }
         if (!wait || g_quitting) return false;

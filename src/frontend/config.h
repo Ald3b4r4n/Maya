@@ -4,7 +4,12 @@
 
 namespace maya {
 
-enum Filter : int { FILTER_PIXEL, FILTER_SMOOTH, FILTER_SHARP, FILTER_COUNT };
+enum Filter : int {
+    FILTER_PIXEL, FILTER_SMOOTH, FILTER_SHARP,
+    FILTER_FSR, FILTER_XBR, FILTER_CRT,  // GPU shaders: need SDL's GPU renderer on Vulkan
+    FILTER_COUNT
+};
+inline bool filter_needs_gpu(int f) { return f >= FILTER_FSR; }
 enum Aspect : int { ASPECT_4_3, ASPECT_STRETCH, ASPECT_COUNT };
 // How a finger drives the game's mouse pointer
 enum TouchMode : int {
@@ -22,11 +27,15 @@ struct Config {
     bool movies = true;         // the game's movies
     bool intro = true;          // the movies at start (logos, opening)
 
+    int language = 0;           // Language: 0 the system's, 1 English, 2 Portuguese
+
     // Display
     bool fullscreen = false;
     int window_scale = 2;       // window = 640x480 * scale
     bool vsync = true;
     int filter = FILTER_SHARP;
+    int fsr_sharpness = 80;     // FSR: 0..100 %
+    int crt_mask = 60;          // CRT: strength of the scanlines and mask, 0..100 %
     int aspect = ASPECT_4_3;
     bool show_fps = false;
 

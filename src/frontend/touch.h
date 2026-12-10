@@ -66,14 +66,17 @@ private:
     SDL_FRect win_{}, picture_{};
     float density_ = 1.0f;
     float slop_ = 12.0f;
-    Button buttons_[13] = {
+    // Labels go through tr(); the keys are the game's (septerra.ini, [HotKeys]).
+    Button buttons_[15] = {
         {"MENU", "", 0, 1},       {"ESC", "Esc", 0x1B, 0},   {"R-CLICK", "next tap", 0, 2},
         {"1", "Q", 'Q', 0},       {"2", "A", 'A', 0},        {"3", "Y", 'Y', 0},
         {"SKILL", "W", 'W', 0},   {"CARD", "E", 'E', 0},     {"ITEM", "R", 'R', 0},
-        {"EQUIP", "T", 'T', 0},   {"RUN", "Z", 'Z', 0},      {"OPTS", "X", 'X', 0},
+        {"EQUIP", "T", 'T', 0},   {"FLEE", "Z", 'Z', 0},     {"OPTIONS", "X", 'X', 0},
         {"ENTER", "", 0x0D, 0},
+        {"PARTY", "Space", ' ', 0},  // the subscreens: stats, skills, cards, items, equipment
+        {"MAP", "Tab", 0x09, 0},     // explore / map
     };
-    static constexpr int kButtons = 13;
+    static constexpr int kButtons = 15;
     std::map<SDL_FingerID, Finger> fingers_;
     bool rclick_next_ = false;
     bool menu_tap_ = false, haptic_ = false;

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 - 2026-12-10
+
+- Fixed: on Android, taps and the on-screen buttons other than ESC and OPTIONS often
+  did nothing (walking, talking, opening doors, the party's keys). A press and its
+  release that arrive together now reach the game as a short press it can see.
+- New touch buttons: **PARTY** (Space: the party's subscreens, where SKILL, CARD,
+  ITEM and EQUIP work) and **MAP** (Tab); RUN is now **FLEE** (Z flees from battle).
+  The controller's Y is Space and R3 is Enter. The Controls page explains which keys
+  work where.
+- Picture: new filters **FSR** (AMD FidelityFX Super Resolution 1: upscales to the
+  screen's resolution, HD, Full HD and more, then sharpens), **xBR** (smooth edges)
+  and **CRT** (scanlines), on SDL's GPU renderer with Vulkan (most phones and PCs);
+  where Vulkan is missing they fall back to Sharp, which is now a real whole-multiple
+  prescale. FSR sharpness and CRT strength in Settings.
+- Movies are scaled smoothly (bilinear) instead of in blocks.
+- The menu is in **Brazilian Portuguese** or English (Settings → Language; by default
+  the system's language). The game's own text stays in English.
+- New look: the art of Maya in the launcher and as the app icon.
+
 ## 0.2.0 - 2026-12-10
 
 - The game's movies play: the logos and the opening at start, and the story movies

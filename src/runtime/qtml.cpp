@@ -379,10 +379,31 @@ void show(MovieRec& m) {
     const int dw = m.dst_w > 0 ? m.dst_w : sw, dh = m.dst_h > 0 ? m.dst_h : sh;
     static thread_local std::vector<uint16_t> out;
     out.resize(size_t(dw) * dh);
-    for (int y = 0; y < dh; y++) {
-        const uint16_t* src = &m.cinepak.pic[size_t(y * sh / dh) * sw];
-        uint16_t* d = &out[size_t(y) * dw];
-        for (int x = 0; x < dw; x++) d[x] = src[x * sw / dw];
+    const uint16_t* pic = m.cinepak.pic.data();
+    if (dw == sw && dh == sh) {
+        std::memcpy(out.data(), pic, out.size() * 2);
+    } else {
+        // bilinear: the movies are smaller than the screen, and pixel doubling shows blocks
+        auto r5 = [](uint16_t c) { return int(c >> 11); };
+        auto g6 = [](uint16_t c) { return int((c >> 5) & 63); };
+        auto b5 = [](uint16_t c) { return int(c & 31); };
+        for (int y = 0; y < dh; y++) {
+            const int fy = std::max(0, ((2 * y + 1) * sh * 128) / dh - 128);  // source y, 1/256 steps
+            const int y0 = std::min(fy >> 8, sh - 1), y1 = std::min(y0 + 1, sh - 1), wy = fy & 255;
+            const uint16_t* s0 = pic + size_t(y0) * sw;
+            const uint16_t* s1 = pic + size_t(y1) * sw;
+            uint16_t* d = &out[size_t(y) * dw];
+            for (int x = 0; x < dw; x++) {
+                const int fx = std::max(0, ((2 * x + 1) * sw * 128) / dw - 128);
+                const int x0 = std::min(fx >> 8, sw - 1), x1 = std::min(x0 + 1, sw - 1), wx = fx & 255;
+                const uint16_t a = s0[x0], b = s0[x1], c = s1[x0], e = s1[x1];
+                const int w00 = (256 - wx) * (256 - wy), w01 = wx * (256 - wy), w10 = (256 - wx) * wy, w11 = wx * wy;
+                const int r = (r5(a) * w00 + r5(b) * w01 + r5(c) * w10 + r5(e) * w11 + 32768) >> 16;
+                const int g = (g6(a) * w00 + g6(b) * w01 + g6(c) * w10 + g6(e) * w11 + 32768) >> 16;
+                const int bl = (b5(a) * w00 + b5(b) * w01 + b5(c) * w10 + b5(e) * w11 + 32768) >> 16;
+                d[x] = uint16_t((r << 11) | (g << 5) | bl);
+            }
+        }
     }
     host::present_movie_frame(out.data(), dw * 2, dw, dh, m.dst_x, m.dst_y);
 }

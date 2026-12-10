@@ -1,5 +1,6 @@
 // Maya - touch controls
 #include "frontend/touch.h"
+#include "frontend/i18n.h"
 #include "imgui.h"
 #include "runtime/host_frontend.h"
 #include <algorithm>
@@ -38,8 +39,10 @@ void TouchControls::layout(const SDL_FRect& win, const SDL_FRect& safe, const SD
         const int col = i % 3, row = i / 3;
         buttons_[3 + i].r = {gx0 + col * (cw + gap), gy0 + row * (cw + gap), cw, cw};
     }
-    // Enter above the grid, as wide as it
-    buttons_[12].r = {gx0, gy0 - gap - cw * 0.7f, cw * 3 + gap * 2, cw * 0.7f};
+    // Party (Space) and Enter above the grid, as wide as it together
+    const float half = (cw * 3 + gap) * 0.5f;
+    buttons_[13].r = {gx0, gy0 - gap - cw * 0.7f, half, cw * 0.7f};
+    buttons_[12].r = {gx0 + half + gap, gy0 - gap - cw * 0.7f, half, cw * 0.7f};
 
     // Left: Menu at the top, Esc and R-click at the bottom
     float lw = bs * 1.25f;
@@ -48,6 +51,7 @@ void TouchControls::layout(const SDL_FRect& win, const SDL_FRect& safe, const SD
     const float lx = left_w >= lw + gap * 2 ? safe.x + (left_w - lw) * 0.5f : safe.x + gap;
     const float lh = lw * 0.62f;
     buttons_[0].r = {lx, safe.y + gap, lw, lh};
+    buttons_[14].r = {lx, safe.y + gap * 2 + lh, lw, lh};
     buttons_[1].r = {lx, safe.y + h - gap - lh * 2 - gap, lw, lh};
     buttons_[2].r = {lx, safe.y + h - gap - lh, lw, lh};
 }
@@ -230,14 +234,20 @@ void TouchControls::draw(ImDrawList* dl, ImFont* font, const Config& c, float) {
         dl->AddRectFilled(a, z, lit ? rgba(110, 80, 240, fill) : rgba(20, 18, 46, fill), round);
         if (b.anim > 0) dl->AddRectFilled(a, z, rgba(170, 150, 255, int(90 * b.anim * op)), round);
         dl->AddRect(a, z, rgba(170, 150, 255, int(200 * op)), round, 1.5f * density_);
-        const float fs = std::min(b.r.h * (b.sub[0] ? 0.30f : 0.36f), b.r.w * 0.26f);
-        const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, b.label);
-        const float ty = b.sub[0] ? b.r.y + b.r.h * 0.5f - ts.y * 0.85f : b.r.y + (b.r.h - ts.y) * 0.5f;
-        dl->AddText(font, fs, ImVec2(b.r.x + (b.r.w - ts.x) * 0.5f, ty), rgba(240, 240, 255, int(255 * std::max(op, 0.5f))), b.label);
-        if (b.sub[0]) {
+        const char* label = tr(b.label);
+        const char* sub = tr(b.sub);
+        float fs = std::min(b.r.h * (sub[0] ? 0.30f : 0.36f), b.r.w * 0.26f);
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label);
+        if (ts.x > b.r.w * 0.88f) {  // long words: smaller
+            fs *= b.r.w * 0.88f / ts.x;
+            ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label);
+        }
+        const float ty = sub[0] ? b.r.y + b.r.h * 0.5f - ts.y * 0.85f : b.r.y + (b.r.h - ts.y) * 0.5f;
+        dl->AddText(font, fs, ImVec2(b.r.x + (b.r.w - ts.x) * 0.5f, ty), rgba(240, 240, 255, int(255 * std::max(op, 0.5f))), label);
+        if (sub[0]) {
             const float ss = fs * 0.62f;
-            const ImVec2 s2 = font->CalcTextSizeA(ss, FLT_MAX, 0.0f, b.sub);
-            dl->AddText(font, ss, ImVec2(b.r.x + (b.r.w - s2.x) * 0.5f, ty + ts.y * 1.05f), rgba(190, 186, 230, int(230 * std::max(op, 0.5f))), b.sub);
+            const ImVec2 s2 = font->CalcTextSizeA(ss, FLT_MAX, 0.0f, sub);
+            dl->AddText(font, ss, ImVec2(b.r.x + (b.r.w - s2.x) * 0.5f, ty + ts.y * 1.05f), rgba(190, 186, 230, int(230 * std::max(op, 0.5f))), sub);
         }
     }
     if (marker_t_ > 0 && c.touch_mode == TOUCH_DIRECT) {

@@ -5,6 +5,7 @@
 // host events; the game's frames come back through host::take_frame. While the menu
 // is open the game is paused (host::set_paused).
 #include "frontend/app.h"
+#include "frontend/i18n.h"
 #include "frontend/cheats.h"
 #include "frontend/keymap.h"
 #include "frontend/path_util.h"
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 
@@ -101,11 +103,11 @@ const PadMap kPadMap[] = {
     {SDL_GAMEPAD_BUTTON_SOUTH, 0, 0},           // A: left click
     {SDL_GAMEPAD_BUTTON_EAST, 0, 1},            // B: right click
     {SDL_GAMEPAD_BUTTON_WEST, 0x1B, -1},        // X: Esc
-    {SDL_GAMEPAD_BUTTON_NORTH, 0x0D, -1},       // Y: Enter
+    {SDL_GAMEPAD_BUTTON_NORTH, ' ', -1},        // Y: Space, the party's subscreens
     {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 'Q', -1},   // LB: party member 1
     {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 'A', -1},  // RB: party member 2
     {SDL_GAMEPAD_BUTTON_LEFT_STICK, 'Y', -1},      // L3: party member 3
-    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 'Z', -1},     // R3: run / form party
+    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 0x0D, -1},    // R3: Enter
     {SDL_GAMEPAD_BUTTON_DPAD_UP, 'W', -1},      // skill
     {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 'E', -1},   // card
     {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 'R', -1},    // item
@@ -187,7 +189,7 @@ void App::show_toast(const std::string& msg, double seconds) {
 void App::check_game_dir() {
     if (checked_dir == cfg.game_dir) return;
     checked_dir = cfg.game_dir;
-    game_check = cfg.game_dir.empty() ? "Choose the folder of your Septerra Core installation." : runtime::check_game_dir(cfg.game_dir);
+    game_check = cfg.game_dir.empty() ? tr("Choose the folder of your Septerra Core installation.") : runtime::check_game_dir(cfg.game_dir);
 }
 
 bool App::boot_game() {
@@ -208,7 +210,7 @@ bool App::boot_game() {
     cheats::apply(cfg);
     std::string err;
     if (!runtime::start(opt, err)) {
-        boot_error = "Could not start the game: " + err;
+        boot_error = tr("Could not start the game: ") + err;
         return false;
     }
     boot_error.clear();
@@ -299,16 +301,83 @@ void layout(App& app) {
     }
 }
 
+// A render-target texture of the given size, made again when the size changes
+SDL_Texture* target(App& app, SDL_Texture*& t, int& tw, int& th, int w, int h) {
+    if (t && tw == w && th == h) return t;
+    if (t) SDL_DestroyTexture(t);
+    t = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, w, h);
+    tw = w;
+    th = h;
+    return t;
+}
+
 void draw_game(App& app) {
     if (host::take_frame(app.frame.data(), app.frame_seq)) SDL_UpdateTexture(app.tex, nullptr, app.frame.data(), 640 * 2);
-    SDL_SetTextureScaleMode(app.tex, app.cfg.filter == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
-    SDL_FRect r = app.game_rect;
-    if (app.cfg.filter == FILTER_SHARP && app.cfg.aspect == ASPECT_4_3) {
-        // sharp: the largest whole multiple, then a smooth step to the window
-        const float k = std::floor(std::min(r.w / 640.0f, r.h / 480.0f));
-        (void)k;  // SDL scales with bilinear filtering; the texture is already crisp at 2x and up
+    const SDL_FRect dst = app.game_rect;
+    const float W = 640.0f, H = 480.0f;
+    int filter = app.cfg.filter;
+    if (filter_needs_gpu(filter) && !app.gpu.ok()) filter = FILTER_SHARP;
+    switch (filter) {
+    case FILTER_PIXEL:
+    case FILTER_SMOOTH:
+        SDL_SetTextureScaleMode(app.tex, filter == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+        SDL_RenderTexture(app.ren, app.tex, nullptr, &dst);
+        break;
+    case FILTER_SHARP: {
+        // a whole-multiple nearest-neighbour prescale, then a smooth step to the screen:
+        // crisp, without pixels of uneven widths
+        const int k = std::clamp(int(std::ceil(std::max(dst.w / W, dst.h / H))), 1, 8);
+        SDL_Texture* t = k > 1 ? target(app, app.tex_sharp, app.sharp_w, app.sharp_h, 640 * k, 480 * k) : nullptr;
+        if (!t) {
+            SDL_SetTextureScaleMode(app.tex, SDL_SCALEMODE_LINEAR);
+            SDL_RenderTexture(app.ren, app.tex, nullptr, &dst);
+            break;
+        }
+        SDL_SetTextureScaleMode(app.tex, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+        SDL_SetRenderTarget(app.ren, t);
+        SDL_RenderTexture(app.ren, app.tex, nullptr, nullptr);
+        SDL_SetRenderTarget(app.ren, nullptr);
+        SDL_RenderTexture(app.ren, t, nullptr, &dst);
+        break;
     }
-    SDL_RenderTexture(app.ren, app.tex, nullptr, &r);
+    case FILTER_XBR:
+    case FILTER_CRT: {
+        SDL_GPURenderState* st = filter == FILTER_XBR ? app.gpu.xbr : app.gpu.crt;
+        const GpuFilters::Params p{{W, H, W, H}, {dst.w, dst.h, dst.h / H, filter == FILTER_CRT ? app.cfg.crt_mask / 100.0f : 0.0f}};
+        app.gpu.set(st, p);
+        SDL_SetTextureScaleMode(app.tex, SDL_SCALEMODE_NEAREST);
+        SDL_SetGPURenderState(app.ren, st);
+        SDL_RenderTexture(app.ren, app.tex, nullptr, &dst);
+        SDL_SetGPURenderState(app.ren, nullptr);
+        break;
+    }
+    case FILTER_FSR: {
+        // EASU upscales into a texture the size of the picture on screen, RCAS sharpens it
+        const int tw = std::max(1, int(dst.w)), th = std::max(1, int(dst.h));
+        SDL_Texture* t = target(app, app.tex_fsr, app.fsr_w, app.fsr_h, tw, th);
+        if (!t) {
+            SDL_RenderTexture(app.ren, app.tex, nullptr, &dst);
+            break;
+        }
+        SDL_SetTextureScaleMode(app.tex, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+        const GpuFilters::Params pe{{W, H, W, H}, {float(tw), float(th), float(th) / H, 0.0f}};
+        app.gpu.set(app.gpu.easu, pe);
+        SDL_SetRenderTarget(app.ren, t);
+        SDL_SetGPURenderState(app.ren, app.gpu.easu);
+        SDL_RenderTexture(app.ren, app.tex, nullptr, nullptr);
+        SDL_SetGPURenderState(app.ren, nullptr);
+        SDL_SetRenderTarget(app.ren, nullptr);
+        const float stops = (100 - app.cfg.fsr_sharpness) / 50.0f;  // 100 % -> 0 stops (the strongest)
+        const GpuFilters::Params pr{{float(tw), float(th), float(tw), float(th)}, {float(tw), float(th), 1.0f, stops}};
+        app.gpu.set(app.gpu.rcas, pr);
+        SDL_SetGPURenderState(app.ren, app.gpu.rcas);
+        SDL_RenderTexture(app.ren, t, nullptr, &dst);
+        SDL_SetGPURenderState(app.ren, nullptr);
+        break;
+    }
+    }
     if (app.menu_open) {
         SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(app.ren, 6, 6, 18, 150);
@@ -348,6 +417,7 @@ int run_app(int argc, char* argv[]) {
 #endif
     app.cfg_path = app.base_dir + "maya.ini";
     app.cfg.load(app.cfg_path);
+    set_language(app.cfg.language);
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a.rfind("--game=", 0) == 0) app.cfg.game_dir = as_dir(a.substr(7));
@@ -372,8 +442,30 @@ int run_app(int argc, char* argv[]) {
         if (std::sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) SDL_SetWindowSize(app.win, w, h);
     }
 #endif
-    app.ren = SDL_CreateRenderer(app.win, nullptr);
+    // SDL's GPU renderer on Vulkan takes the FSR, xBR and CRT shaders (SPIR-V); otherwise
+    // the system's usual renderer, and those filters fall back to Sharp. MAYA_RENDERER=name
+    // (e.g. "direct3d11", "opengles2") picks one for testing.
+    if (const char* want = std::getenv("MAYA_RENDERER")) app.ren = SDL_CreateRenderer(app.win, want);
+    if (!app.ren) {
+        SDL_PropertiesID p = SDL_CreateProperties();
+        SDL_SetStringProperty(p, SDL_PROP_RENDERER_CREATE_NAME_STRING, "gpu");
+        SDL_SetPointerProperty(p, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, app.win);
+        SDL_SetStringProperty(p, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+        app.ren = SDL_CreateRendererWithProperties(p);
+        SDL_DestroyProperties(p);
+        if (!app.ren) std::fprintf(stderr, "maya: GPU renderer on Vulkan unavailable (%s)\n", SDL_GetError());
+    }
+    if (!app.ren) app.ren = SDL_CreateRenderer(app.win, nullptr);
     if (!app.ren) { std::fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError()); return 1; }
+    {
+        const char* rn = SDL_GetRendererName(app.ren);
+        if (rn && std::strcmp(rn, "gpu") == 0) {
+            if (!app.gpu.init(app.ren, app.gpu_why)) std::fprintf(stderr, "maya: GPU shaders unavailable: %s\n", app.gpu_why.c_str());
+        } else {
+            app.gpu_why = std::string(tr("needs Vulkan; the renderer here is ")) + (rn ? rn : "?");
+        }
+        std::fprintf(stderr, "maya: renderer %s%s\n", rn ? rn : "?", app.gpu.ok() ? " with FSR / xBR / CRT" : "");
+    }
     SDL_SetRenderVSync(app.ren, app.cfg.vsync ? 1 : SDL_RENDERER_VSYNC_DISABLED);
     app.tex = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, 640, 480);
     app.ui_init();
@@ -505,7 +597,7 @@ int run_app(int argc, char* argv[]) {
                     app.pad = SDL_OpenGamepad(e.gdevice.which);
                     if (app.pad) {
                         const char* n = SDL_GetGamepadName(app.pad);
-                        app.show_toast(std::string("Controller connected: ") + (n ? n : "gamepad"));
+                        app.show_toast(std::string(tr("Controller connected: ")) + (n ? n : "gamepad"));
                     }
                 }
                 break;
@@ -513,7 +605,7 @@ int run_app(int argc, char* argv[]) {
                 if (app.pad && SDL_GetGamepadID(app.pad) == e.gdevice.which) {
                     SDL_CloseGamepad(app.pad);
                     app.pad = nullptr;
-                    app.show_toast("Controller disconnected");
+                    app.show_toast(tr("Controller disconnected"));
                     if (app.booted) app.set_menu(true);
                 }
                 break;
@@ -549,7 +641,7 @@ int run_app(int argc, char* argv[]) {
                     send_button(sc.what == "click" ? 0 : 1, true);
                     send_button(sc.what == "click" ? 0 : 1, false);
                 }
-                if (sc.what == "key") { send_key(sc.a, true); send_key(sc.a, false); }
+                if (sc.what == "key") { send_key(sc.a, true, sc.b); send_key(sc.a, false, sc.b); }
                 if (sc.what == "menu") app.set_menu(!app.menu_open);
                 std::fprintf(stderr, "maya: input %s %d %d\n", sc.what.c_str(), sc.a, sc.b);
             }
@@ -661,6 +753,9 @@ int run_app(int argc, char* argv[]) {
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     app.ui_shutdown();
+    for (SDL_Texture* t : {app.tex_sharp, app.tex_fsr, app.tex})
+        if (t) SDL_DestroyTexture(t);
+    app.gpu.shutdown();
     SDL_DestroyRenderer(app.ren);
     SDL_DestroyWindow(app.win);
     SDL_Quit();

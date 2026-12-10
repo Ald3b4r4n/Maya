@@ -10,6 +10,9 @@ release zip.
 | SDL3 | release-3.4.22 | zlib | https://github.com/libsdl-org/SDL (the Android Java files in `android/app/src/main/java/org/libsdl/app` are SDL's, unchanged) |
 | Dear ImGui | v1.92.9 | MIT | https://github.com/ocornut/imgui |
 | minimp3 | 7f46205 | CC0 1.0 | https://github.com/lieff/minimp3 |
+| stb_image | 6b5799b | MIT or public domain | https://github.com/nothings/stb (decodes the menu's art) |
+| AMD FidelityFX Super Resolution 1.0 (EASU, RCAS) | 1.0 | MIT | https://github.com/GPUOpen-Effects/FidelityFX-FSR, ported to GLSL in `shaders/fsr_easu.frag` and `shaders/fsr_rcas.frag` (`licenses/AMD-FSR1-LICENSE.txt`) |
+| xBR level 2, by Hyllian | - | MIT | `shaders/xbr.frag` (`licenses/xBR-LICENSE.txt`) |
 
 ## SR-Septerra
 
@@ -30,6 +33,10 @@ of the Windows functions the game calls. The changes made for Maya:
 
 SR's translated game code (its `*.llasm` files) is not part of Maya: Maya contains no
 code or data of the game.
+
+The picture shaders are compiled to SPIR-V by `tools/build_shaders.py` into
+`src/frontend/gpu_shaders.h`. The art of Maya in `art/maya.jpg` (the launcher and the
+app icon, made by `tools/make_icon.py`) was provided by the project's author.
 
 The menu uses the Segoe UI fonts installed with Windows, and Roboto on Android; they
 are loaded from the system at run time and are not distributed with Maya.

@@ -1,6 +1,7 @@
 // Maya - the application: window, menu, input and the game session
 #pragma once
 #include "frontend/config.h"
+#include "frontend/gpu_filters.h"
 #include "frontend/touch.h"
 #include "frontend/touch_menu.h"
 #include <SDL3/SDL.h>
@@ -30,6 +31,11 @@ struct App {
     SDL_Window* win = nullptr;
     SDL_Renderer* ren = nullptr;
     SDL_Texture* tex = nullptr;      // the game picture, 640x480 RGB565
+    SDL_Texture* tex_sharp = nullptr;  // Sharp: the picture at a whole multiple
+    SDL_Texture* tex_fsr = nullptr;    // FSR: EASU's output, the size of the picture on screen
+    int sharp_w = 0, sharp_h = 0, fsr_w = 0, fsr_h = 0;
+    GpuFilters gpu;                  // FSR, xBR, CRT (SDL's GPU renderer on Vulkan only)
+    std::string gpu_why;             // why they are not available
     std::vector<uint16_t> frame;
     uint64_t frame_seq = 0;
     SDL_Gamepad* pad = nullptr;

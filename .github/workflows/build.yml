@@ -66,7 +66,7 @@ jobs:
         run: |
           $name = "Maya-${{ steps.ver.outputs.version }}-windows-x64"
           New-Item -ItemType Directory -Force dist/$name | Out-Null
-          Copy-Item build/Maya.exe, README.md, LICENSE, CHANGELOG.md, THIRD_PARTY_NOTICES.md dist/$name/
+          Copy-Item build/Maya.exe, recomplauncher.json, README.md, LICENSE, CHANGELOG.md, THIRD_PARTY_NOTICES.md dist/$name/
           New-Item -ItemType Directory -Force dist/$name/licenses | Out-Null
           Copy-Item build/_deps/sdl3-src/LICENSE.txt dist/$name/licenses/SDL3-LICENSE.txt
           Copy-Item build/_deps/imgui-src/LICENSE.txt dist/$name/licenses/DearImGui-LICENSE.txt

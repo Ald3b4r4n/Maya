@@ -1,0 +1,146 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Maya",
+  "repo": "Ald3b4r4n/Maya",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Septerra Core folder: the GOG.com release (version 1.04), with septerra.exe and the .db files.",
+      "help": "The folder the GOG installer made, C:\\GOG Games\\Septerra Core by default.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "septerra.exe" }
+    }
+  ],
+  "start": {
+    "program": ["Maya.exe"],
+    "args": ["--game={input:game}", "--play"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/maya.ini" }]
+    }
+  ],
+  "saves": ["{data}/saves", "{data}/maya.ini"],
+  "folders": {
+    "saves": [{ "path": "{data}/saves" }],
+    "states": [{ "path": "{data}/states" }],
+    "logs": [{ "path": "{data}/logs" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "help": "The saves made on the game's own Save Game screen.", "open": "saves" },
+    { "id": "states", "label": "Open Save States Folder", "help": "Maya's save states (about 30 MB each, not in cloud saves).", "open": "states" }
+  ],
+  "looks": {
+    "allowed": false,
+    "reason": "Maya has its own filters (Sharp, FSR, xBR and CRT) in its settings."
+  },
+  "groups": [{ "id": "Advanced", "advanced": true }],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Full Screen", "group": "Display",
+      "help": "Big Picture mode always starts full screen.",
+      "choices": [
+        { "label": "Off", "set": { "fullscreen": "0" } },
+        { "label": "On", "set": { "fullscreen": "1" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "filter", "label": "Filter", "group": "Display",
+      "help": "How the 640x480 picture is enlarged. FSR, xBR and CRT need Vulkan; without it they show as Sharp.",
+      "choices": [
+        { "label": "Pixel", "set": { "filter": "0" } },
+        { "label": "Smooth", "set": { "filter": "1" } },
+        { "label": "Sharp", "set": { "filter": "2" } },
+        { "label": "FSR", "set": { "filter": "3" } },
+        { "label": "xBR", "set": { "filter": "4" } },
+        { "label": "CRT", "set": { "filter": "5" } }
+      ],
+      "defaults": { "filter": "2" }
+    },
+    {
+      "id": "aspect", "label": "Picture Shape", "group": "Display",
+      "help": "The game's own 4:3, or stretched to fill the screen.",
+      "choices": [
+        { "label": "4:3", "set": { "aspect": "0" } },
+        { "label": "Stretch", "set": { "aspect": "1" } }
+      ],
+      "defaults": { "aspect": "0" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Display",
+      "help": "Matches the screen's refresh, so the picture never tears.",
+      "choices": [
+        { "label": "Off", "set": { "vsync": "0" } },
+        { "label": "On", "set": { "vsync": "1" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "game_language", "label": "Game Text", "group": "Game",
+      "help": "The game's dialogue, menus and items. Takes effect at the next start.",
+      "choices": [
+        { "label": "Same as Maya's menu", "set": { "game_language": "0" } },
+        { "label": "English", "set": { "game_language": "1" } },
+        { "label": "Português (Brasil)", "set": { "game_language": "2" } }
+      ],
+      "defaults": { "game_language": "0" }
+    },
+    {
+      "id": "language", "label": "Maya's Menu", "group": "Game",
+      "help": "The language of Maya's own menu and buttons.",
+      "choices": [
+        { "label": "The system's", "set": { "language": "0" } },
+        { "label": "English", "set": { "language": "1" } },
+        { "label": "Português (Brasil)", "set": { "language": "2" } }
+      ],
+      "defaults": { "language": "0" }
+    },
+    {
+      "id": "intro", "label": "Intro Movies", "group": "Game",
+      "help": "The logos and the opening movie when the game starts.",
+      "choices": [
+        { "label": "Skip them", "set": { "intro": "0" } },
+        { "label": "Play them", "set": { "intro": "1" } }
+      ],
+      "defaults": { "intro": "1" }
+    },
+    {
+      "id": "run_default", "label": "Party Runs", "group": "Game",
+      "help": "The party runs everywhere instead of walking.",
+      "choices": [
+        { "label": "Off", "set": { "run_default": "0" } },
+        { "label": "On", "set": { "run_default": "1" } }
+      ],
+      "defaults": { "run_default": "0" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Game",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "pointer_speed", "label": "Pointer Speed", "group": "Controls",
+      "help": "How fast the controller's stick moves the pointer, in %.",
+      "slider": { "key": "pointer_speed", "min": 25, "max": 300, "step": 5, "format": "%.0f" },
+      "defaults": { "pointer_speed": "100" }
+    },
+    {
+      "id": "deadzone", "label": "Stick Dead Zone", "group": "Controls",
+      "help": "How far the stick moves before the pointer does, in %.",
+      "slider": { "key": "deadzone", "min": 5, "max": 60, "step": 1, "format": "%.0f" },
+      "defaults": { "deadzone": "20" }
+    },
+    {
+      "id": "show_fps", "label": "Frame Rate Counter", "group": "Advanced",
+      "choices": [
+        { "label": "Off", "set": { "show_fps": "0" } },
+        { "label": "On", "set": { "show_fps": "1" } }
+      ],
+      "defaults": { "show_fps": "0" }
+    }
+  ]
+}

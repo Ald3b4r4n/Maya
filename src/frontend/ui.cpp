@@ -4,6 +4,7 @@
 #include "frontend/cheats.h"
 #include "frontend/i18n.h"
 #include "frontend/path_util.h"
+#include "runtime/savestate.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #if defined(__ANDROID__)
@@ -54,7 +55,7 @@ const ImU32 kBlue = rgba(62, 126, 255);         // gradient end
 const ImU32 kSelCard = rgba(48, 36, 104, 235);  // a card that is on, or current
 
 
-const char* const kPageNames[PAGE_COUNT] = {"Home", "Cheats", "Controls", "Settings", "About"};
+const char* const kPageNames[PAGE_COUNT] = {"Home", "Save states", "Cheats", "Controls", "Settings", "About"};
 
 
 ImVec4 col4(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
@@ -387,6 +388,13 @@ void draw_page_icon(ImDrawList* dl, int page, ImVec2 c, float r, ImU32 col) {
         dl->PathLineTo(P(-0.68f, -0.32f)); dl->PathLineTo(P(-0.68f, 0.88f)); dl->PathLineTo(P(0.68f, 0.88f)); dl->PathLineTo(P(0.68f, -0.32f));
         dl->PathStroke(col, t);
         dl->AddRectFilled(P(-0.2f, 0.28f), P(0.2f, 0.88f), col, r * 0.06f);
+        break;
+    case PAGE_STATES:  // a floppy disk
+        dl->PathLineTo(P(-0.85f, -0.85f)); dl->PathLineTo(P(0.5f, -0.85f)); dl->PathLineTo(P(0.85f, -0.5f));
+        dl->PathLineTo(P(0.85f, 0.85f)); dl->PathLineTo(P(-0.85f, 0.85f));
+        dl->PathStroke(col, t, ImDrawFlags_Closed);
+        dl->AddRectFilled(P(-0.45f, -0.85f), P(0.35f, -0.35f), col, r * 0.05f);
+        dl->AddRect(P(-0.5f, 0.15f), P(0.5f, 0.85f), col, r * 0.05f, t);
         break;
     case PAGE_CHEATS: {
         const ImVec2 star[] = {P(0.0f, -1.0f), P(0.22f, -0.22f), P(1.0f, 0.0f), P(0.22f, 0.22f),
@@ -938,21 +946,245 @@ void cheat_card(App& app, const char* id, const char* title, const char* desc, b
     ImGui::Dummy(ImVec2(0, 2 * s));
 }
 
+// ---------------------------------------------------------------- save states
+struct SlotView {
+    bool used = false;
+    savestate::Info info;
+    SDL_Texture* tex = nullptr;
+    std::filesystem::file_time_type stamp{};
+};
+SlotView g_slots[App::kStateSlots];
+double g_slots_read = -10;
+
+void refresh_slots(App& app) {
+    if (ImGui::GetTime() - g_slots_read < 1.5 && !savestate::pending()) return;
+    g_slots_read = ImGui::GetTime();
+    for (int i = 0; i < App::kStateSlots; i++) {
+        SlotView& v = g_slots[i];
+        const std::string path = app.state_path(i);
+        std::error_code ec;
+        const auto stamp = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
+        if (ec) {
+            if (v.tex) SDL_DestroyTexture(v.tex);
+            v = SlotView{};
+            continue;
+        }
+        if (v.used && stamp == v.stamp) continue;
+        savestate::Info info;
+        if (!savestate::read_info(path, info)) continue;  // being written
+        v.used = true;
+        v.stamp = stamp;
+        v.info = std::move(info);
+        if (v.tex) SDL_DestroyTexture(v.tex);
+        v.tex = nullptr;
+        if (v.info.thumb.size() == size_t(savestate::kThumbW * savestate::kThumbH) && app.ren) {
+            v.tex = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STATIC, savestate::kThumbW, savestate::kThumbH);
+            if (v.tex) {
+                SDL_UpdateTexture(v.tex, nullptr, v.info.thumb.data(), savestate::kThumbW * 2);
+                SDL_SetTextureScaleMode(v.tex, SDL_SCALEMODE_LINEAR);
+            }
+        }
+    }
+}
+
+void page_states(App& app) {
+    const float s = app.ui_scale;
+    refresh_slots(app);
+    section_title(app, tr("SAVE STATES"),
+                  app.touch_ui ? tr("The whole game at one moment, saved or loaded in a second, anywhere: in battle, in a dialogue, on the map.")
+                               : tr("The whole game at one moment, saved or loaded in a second, anywhere. In the game: F6 saves the quick slot, F9 loads it."));
+    if (!app.booted) {
+        ImGui::PushTextWrapPos(0.0f);
+        muted("%s", tr("Loading a state starts the game first."));
+        ImGui::PopTextWrapPos();
+    }
+    const bool busy = savestate::pending();
+    const float full = ImGui::GetContentRegionAvail().x, gap = 12 * s;
+    const int cols = full > 760 * s ? 3 : 2;
+    const float cw = (full - gap * (cols - 1)) / cols;
+    for (int i = 0; i < App::kStateSlots; i++) {
+        SlotView& v = g_slots[i];
+        if (i % cols) ImGui::SameLine(0, gap);
+        ImGui::PushID(i);
+        ImGui::BeginGroup();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, col4(kPanel));
+        ImGui::PushStyleColor(ImGuiCol_Border, col4(kRim));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10 * s, 10 * s));
+        ImGui::BeginChild("slot", ImVec2(cw, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
+        const float iw = ImGui::GetContentRegionAvail().x, ih = iw * 0.75f;
+        const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + iw, p.y + ih);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        if (v.tex) dl->AddImageRounded(ImTextureID(intptr_t(v.tex)), p, q, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255), 8 * s);
+        else dl->AddRectFilled(p, q, rgba(14, 13, 34, 230), 8 * s);
+        dl->AddRect(p, q, kRim, 8 * s, 1.0f);
+        ImGui::Dummy(ImVec2(iw, ih));
+        ImGui::PushFont(app.font_bold, 16.0f);
+        char title[48];
+        if (i == 0) std::snprintf(title, sizeof(title), "%s", tr("Quick slot"));
+        else std::snprintf(title, sizeof(title), tr("Slot %d"), i);
+        ImGui::TextUnformatted(title);
+        ImGui::PopFont();
+        if (v.used) {
+            char when[64] = "";
+            const std::time_t t = std::time_t(v.info.saved_at);
+            if (const std::tm* tm = std::localtime(&t)) std::strftime(when, sizeof(when), "%d/%m/%Y  %H:%M", tm);
+            muted("%s", when);
+        } else {
+            muted("%s", tr("Empty"));
+        }
+        const float bw = (iw - 8 * s) * 0.5f, bh = ImGui::GetFrameHeight() * 1.2f;
+        ImGui::BeginDisabled(!app.booted || busy);
+        if (big_button(app, tr("Save"), false, ImVec2(bw, bh))) app.state_save(i);
+        ImGui::EndDisabled();
+        ImGui::SameLine(0, 8 * s);
+        ImGui::BeginDisabled(!v.used || busy);
+        if (big_button(app, tr("Load"), true, ImVec2(bw, bh))) app.state_load(i);
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+        ImGui::EndGroup();
+        ImGui::PopID();
+        if (i % cols == cols - 1) ImGui::Dummy(ImVec2(0, gap - ImGui::GetStyle().ItemSpacing.y));
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    muted("%s", tr("States belong to this version of Maya and this septerra.exe; keep saving in the game too, for the long run."));
+    ImGui::PopTextWrapPos();
+}
+
+bool small_button(App& app, const char* label, float w = 0) {
+    const float s = app.ui_scale;
+    const ImVec2 ts = ImGui::CalcTextSize(label);
+    return big_button(app, label, false, ImVec2(w > 0 ? w : ts.x + 28 * s, ImGui::GetFrameHeight() * 1.1f));
+}
+
+void money_card(App& app) {
+    const float s = app.ui_scale;
+    static int edit = -1;
+    const int now = cheats::money();
+    if (edit < 0 && now >= 0) edit = now;
+    card_begin(app, "money", app.cfg.cheat_infinite_money);
+    const float x0 = ImGui::GetCursorPosX(), full = ImGui::GetContentRegionAvail().x;
+    const float tw = ImGui::GetFrameHeight() * 0.78f * 1.9f;
+    ImGui::PushFont(app.font_bold, 18.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(tr("Money"));
+    ImGui::PopFont();
+    ImGui::SameLine();
+    ImGui::PushFont(app.font_title, 22.0f);
+    if (now >= 0) ImGui::Text("%d", now);
+    else ImGui::TextUnformatted("-");
+    ImGui::PopFont();
+    ImGui::SameLine(x0 + full - tw);
+    if (toggle("money_inf", &app.cfg.cheat_infinite_money)) {
+        app.save_cfg();
+        cheats::apply(app.cfg);
+    }
+    ImGui::PushTextWrapPos(x0 + full - tw - 16 * s);
+    muted("%s", tr("Infinite: the money never goes down. Shopping is free."));
+    ImGui::PopTextWrapPos();
+    ImGui::BeginDisabled(now < 0);
+    ImGui::SetNextItemWidth(150 * s);
+    ImGui::InputInt("##money_edit", &edit, 0, 0);
+    if (edit >= 0) edit = std::clamp(edit, 0, cheats::kMaxMoney);
+    ImGui::SameLine();
+    if (small_button(app, tr("Set"))) cheats::set_money(std::max(edit, 0));
+    ImGui::SameLine();
+    if (small_button(app, "+1000")) cheats::set_money(now + 1000);
+    ImGui::SameLine();
+    if (small_button(app, "+10000")) cheats::set_money(now + 10000);
+    ImGui::SameLine();
+    if (small_button(app, tr("Max"))) cheats::set_money(cheats::kMaxMoney);
+    ImGui::EndDisabled();
+    card_end();
+    ImGui::Dummy(ImVec2(0, 2 * s));
+}
+
+void items_card(App& app) {
+    const float s = app.ui_scale;
+    static int kind = cheats::K_CONSUMABLE;
+    static char filter[48] = "";
+    const char* kinds[cheats::K_KINDS] = {tr("Consumables"), tr("Accessories"), tr("Armor"), tr("Footwear"), tr("Engines"),
+                                          tr("Gun modules"), tr("Blades"), tr("Knives"), tr("Wrenches")};
+    const std::vector<cheats::Item> list = cheats::items();
+    card_begin(app, "items");
+    if (list.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        muted("%s", tr("Start or load a game to add items."));
+        ImGui::PopTextWrapPos();
+        card_end();
+        return;
+    }
+    ImGui::SetNextItemWidth(220 * s);
+    ImGui::Combo("##kind", &kind, kinds, cheats::K_KINDS);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##filter", tr("Search"), filter, sizeof(filter));
+    std::string f = filter;
+    for (char& ch : f) ch = char(std::tolower((unsigned char)ch));
+    const float bw = ImGui::GetFrameHeight() * 1.5f;
+    if (ImGui::BeginTable("items_t", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("count", ImGuiTableColumnFlags_WidthFixed, 48 * s);
+        ImGui::TableSetupColumn("add", ImGuiTableColumnFlags_WidthFixed, bw * 4 + ImGui::GetStyle().ItemSpacing.x * 3 + 6 * s);
+        for (const cheats::Item& it : list) {
+            if (f.empty() ? it.kind != kind : [&] {
+                    std::string n = it.name;
+                    for (char& ch : n) ch = char(std::tolower((unsigned char)ch));
+                    return n.find(f) == std::string::npos;
+                }())
+                continue;
+            ImGui::PushID(it.index);
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(it.name.c_str());
+            if (!it.about.empty()) {
+                ImGui::PushTextWrapPos(0.0f);
+                muted("%s", it.about.c_str());
+                ImGui::PopTextWrapPos();
+            }
+            ImGui::TableSetColumnIndex(1);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("x%d", it.count);
+            ImGui::TableSetColumnIndex(2);
+            if (small_button(app, "-1", bw)) cheats::add_item(it.index, -1);
+            ImGui::SameLine();
+            if (small_button(app, "+1", bw)) cheats::add_item(it.index, 1);
+            ImGui::SameLine();
+            if (small_button(app, "+10", bw)) cheats::add_item(it.index, 10);
+            ImGui::SameLine();
+            if (small_button(app, "99", bw)) cheats::add_item(it.index, 99);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    card_end();
+}
+
 void page_cheats(App& app) {
     Config& c = app.cfg;
     section_title(app, tr("BATTLE"), tr("On or off at any time, also in the middle of a fight."));
+    cheat_card(app, "hp", tr("Infinite hit points"),
+               tr("The party's hit points are always full. A character who falls in one blow still falls: revive them as usual."),
+               &c.cheat_infinite_hp);
     cheat_card(app, "core", tr("Full core charge"),
                tr("The party's core gauge is always full in battle: every character can act at once, with level 3 skills."),
                &c.cheat_full_core);
     cheat_card(app, "status", tr("Enemy status"), tr("Shows the enemies' hit points and state over their heads."), &c.cheat_enemy_status);
     cheat_card(app, "sight", tr("Enemy line of sight"), tr("Shows where the enemies are looking: sneak past them, or pick your fights."),
                &c.cheat_enemy_sight);
+    section_title(app, tr("MONEY AND ITEMS"), tr("Only things the shops and battles give: the story's own items and the Fate Cards are left out, so the story cannot break."));
+    money_card(app);
+    cheat_card(app, "keep", tr("Consumables never run out"), tr("Bread, roots, potions, runes and the like stay at the count they had."),
+               &c.cheat_keep_items);
+    items_card(app);
     section_title(app, tr("PICTURE"));
     cheat_card(app, "hide", tr("Hide text"), tr("No dialogue boxes on screen: for clean screenshots. Remember to turn it off."),
                &c.cheat_hide_text);
     cheat_card(app, "fps", tr("Game frame counter"), tr("The game's own frames-per-second counter."), &c.cheat_fps);
     ImGui::PushTextWrapPos(0.0f);
-    muted(tr("Cheats change the game only while they are on; saves made with them on work without them."));
+    muted(tr("The switches change the game only while they are on. Money and items you add stay, also in your saves."));
     ImGui::PopTextWrapPos();
 }
 
@@ -1004,6 +1236,7 @@ void page_controls(App& app) {
     section_title(app, tr("CONTROLLER"), tr("Xbox layout; other controllers by position. The sticks move the pointer."));
     const char* const kPad[][2] = {
         {tr("Left / right stick"), tr("Move the pointer (LT held: slow and precise, RT held: fast)")},
+        {"RT", tr("Held: the party runs")},
         {"A", tr("Left click (select, walk, talk)")},
         {"B", tr("Right click (look, cancel)")},
         {"X", tr("Esc (skip, back)")},
@@ -1034,7 +1267,9 @@ void page_controls(App& app) {
         {"Tab", tr("Explore / map")},
         {"Z", tr("Flee from battle, form the party")},
         {"U / X", tr("Exit / the game's options (save, load)")},
+        {tr("Shift (held)"), tr("Run")},
         {"Esc", tr("Skip, back")},
+        {"F6 / F9", tr("Save / load the quick state")},
         {"F10", tr("This menu (the game pauses)")},
         {tr("F11, Alt+Enter"), tr("Full screen")},
     };
@@ -1491,6 +1726,7 @@ void draw_menu(App& app) {
 #endif
         switch (app.page) {
         case PAGE_HOME: page_home(app); break;
+        case PAGE_STATES: page_states(app); break;
         case PAGE_CHEATS: page_cheats(app); break;
         case PAGE_CONTROLS: page_controls(app); break;
         case PAGE_SETTINGS: page_settings(app); break;

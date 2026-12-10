@@ -76,7 +76,8 @@ The picture stays 4:3 in the middle; the game's keys are buttons on both sides.
 
 Buttons: **1 / 2 / 3** (party members), **PARTY** (Space: the party's subscreens),
 **SKILL**, **CARD**, **ITEM**, **EQUIP** (inside the subscreens and in battle),
-**FLEE** (Z: flee from battle), **OPTIONS** (X: save, load), **MAP** (Tab), **ESC**,
+**FLEE** (Z: flee from battle), **OPTIONS** (X: save, load), **MAP** (Tab), **RUN**
+(on / off: the party runs everywhere, Shift held), **ESC**,
 **ENTER**, **MENU**. With the menu in Portuguese the buttons are in Portuguese too. Size, opacity, the mode,
 the hold time and vibration are in *Controls*.
 
@@ -85,6 +86,7 @@ the hold time and vibration are in *Controls*.
 | Button | Does |
 |---|---|
 | Left / right stick | Move the pointer (LT held: precise, RT held: fast) |
+| RT held | The party runs |
 | A / B | Left / right click |
 | X / Y | Esc / Space (the party's subscreens) |
 | LB / RB / L3 | Party members 1 / 2 / 3 |
@@ -98,15 +100,17 @@ the hold time and vibration are in *Controls*.
 As in the original game: the mouse plays it, **Space** opens the party's subscreens,
 where **W / E / R / T** pick skills, cards, items and equipment (they also work in
 battle), **Q / A / Y** pick party members, **Tab** switches explore and map, **Z** flees
-from battle, **X** opens the game's options (save, load), **Esc** skips.
-**F10** opens Maya's menu, **F11** or **Alt+Enter** switch to full screen.
+from battle, **X** opens the game's options (save, load), **Esc** skips, **Shift** held
+runs. **F6** / **F9** save / load the quick state, **F10** opens Maya's menu, **F11** or
+**Alt+Enter** switch to full screen.
 
 ### Menu pages
 
 | Page | What it does |
 |---|---|
 | Home | Game folder, last session, Play / Resume / Exit, picture filter |
-| Cheats | Full core charge in battle, enemy status, enemy line of sight, hide text, the game's frame counter |
+| Save states | A quick slot and five more: save or load the whole game at any moment, with a picture of it |
+| Cheats | Infinite hit points, full core charge in battle, enemy status, enemy line of sight, money (set or infinite), consumables that never run out, add items (not the story's items nor the Fate Cards), hide text, the game's frame counter |
 | Controls | Touch controls (Android), controller and keyboard reference, stick dead zone, pointer speed |
 | Settings | Menu language (Português / English), filter (pixel / smooth / sharp / FSR / xBR / CRT), 4:3 or stretched, full screen, window size, V-Sync, FPS counter, volume, sound effects, ambient sounds, run by default |
 | About | Version, updates, source code, the developer, credits, responsible use |
@@ -114,7 +118,8 @@ from battle, **X** opens the game's options (save, load), **Esc** skips.
 Settings live in `maya.ini` next to `Maya.exe` (on Android, in the app's folder of the
 shared storage, `Android/data/io.github.ald3b4r4n.maya/files`). **The game's saves stay
 in the game folder**, as with the original game, so they move between Windows and
-Android with it.
+Android with it. Save states are in `states/` next to `maya.ini`; Windows and Android
+states differ, and a new version of Maya does not load an older one's states.
 
 ## Building
 
@@ -149,7 +154,8 @@ repository.
 | Variable | Effect |
 |---|---|
 | `MAYA_PLAY=1` | Start the game at once |
-| `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game |
+| `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game; also `kdown:VK:SC` / `kup:VK:SC`, `save:N` / `load:N` (state slots), `money:N`, `item:INDEX:N`, `page:N` |
+| `MAYA_STATE_DEBUG=1`, `MAYA_STATE_DUMP=file` | Log save state timings / write a state's raw contents |
 | `MAYA_SHOT=prefix` / `MAYA_UI_SHOT=prefix` | Save the game picture / the window every 2 s (`MAYA_SHOT_MS`: interval, `MAYA_SHOT_FROM`: first one, in ms) |
 | `MAYA_EXIT_AT=s` | Quit after s seconds |
 | `MAYA_TOUCH_SIM=1`, `MAYA_UI_WINDOW=WxH` | The mouse plays a finger, in a phone-shaped window |
@@ -173,6 +179,11 @@ newest release with an APK and checks the download against that file.
   window and input layer (`ddraw.cpp`, `user32.cpp`, `host.cpp`) and the music decoder.
   The game runs on its own thread; the guest's addresses are the host's, in the lowest
   4 GB of the address space.
+- `src/runtime/savestate.cpp`: save states. The game's two threads stop at safe places
+  (the main one asking for its window messages, the sound one waiting for its timer);
+  the state is then the game's memory (its program and its heap blocks), both threads'
+  registers and the host objects the game holds (open files, the sound pipe, sound
+  buffers, music streams), put back at the same addresses when loading.
 - `src/frontend`: the window, the menu (Dear ImGui), touch controls, controllers,
   cheats and settings.
 
@@ -186,7 +197,7 @@ MIT notice (Roman Pauer).
 Maya uses [SR-Septerra](https://github.com/M-HT/SR) (MIT),
 [SDL3](https://github.com/libsdl-org/SDL) (zlib), [Dear ImGui](https://github.com/ocornut/imgui)
 (MIT), [minimp3](https://github.com/lieff/minimp3) (CC0), [stb_image](https://github.com/nothings/stb)
-(MIT / public domain), AMD FidelityFX Super Resolution 1 (MIT) and xBR by Hyllian (MIT). See
+(MIT / public domain), [zstd](https://github.com/facebook/zstd) (BSD), AMD FidelityFX Super Resolution 1 (MIT) and xBR by Hyllian (MIT). See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the release zip includes their
 licence files in `licenses/`.
 

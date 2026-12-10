@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 - 2026-12-10
+
+- **Save states**: the whole game at one moment, saved or loaded in under a second,
+  anywhere (in battle, in a dialogue, on the map), also after restarting Maya. A quick
+  slot and five more, with a picture and the date, on the new *Save states* page; on
+  the PC F6 saves the quick slot and F9 loads it. States are compressed with zstd
+  (about 30 MB each) and kept in `states/` next to `maya.ini`. They belong to this
+  version of Maya: keep saving in the game too.
+- **RUN** touch button: on, the party runs everywhere (Shift held, as on the PC);
+  tap again to walk. The controller's RT held runs too.
+- Cheats: **infinite hit points**, **money** (see it, set it, +1000 / +10000 / max,
+  or make it **infinite**: it never goes down), **consumables never run out**, and
+  **add items** from a list of the game's own items with what each one does:
+  consumables, accessories, armour, footwear, engines, gun modules, blades, knives
+  and wrenches, up to 99 each. The story's items (keys, quest objects) and the Fate
+  Cards are not in the list, so the story cannot break.
+
 ## 0.3.0 - 2026-12-10
 
 - Fixed: on Android, taps and the on-screen buttons other than ESC and OPTIONS often

@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include "WinApi-dsound.h"
 #include "Game-Config.h"
+#include "savestate_hooks.h"
 #include "Game-Memory.h"
 #ifdef USE_SPEEXDSP_RESAMPLER
 #include <speex/speex_resampler.h>
@@ -1332,6 +1333,7 @@ uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, c
         lpThis->PrimaryBuffer = lpDSB_c;
 
         *ppDSBuffer = lpDSB_c;
+        ss_track_dsbuffer(lpDSB_c);
 
 #ifdef DEBUG_DSOUND
         eprintf("OK: 0x%" PRIxPTR "\n", (uintptr_t)lpDSB_c);
@@ -1425,6 +1427,7 @@ uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, c
 #endif
 
         *ppDSBuffer = lpDSB_c;
+        ss_track_dsbuffer(lpDSB_c);
 
 #ifdef DEBUG_DSOUND
         eprintf("OK: 0x%" PRIxPTR "\n", (uintptr_t)lpDSB_c);
@@ -1631,6 +1634,7 @@ uint32_t CCALL IDirectSoundBuffer_Release_c(struct IDirectSoundBuffer_c *lpThis)
             }
 #endif
         }
+        ss_untrack_dsbuffer(lpThis);
         x86_free(lpThis);
         return 0;
     }
@@ -2227,4 +2231,46 @@ void runtime::dsound_set_vtables(uint32_t dsound, uint32_t buffer)
 {
     IDirectSoundVtbl_guest = dsound;
     IDirectSoundBufferVtbl_guest = buffer;
+}
+
+
+// ---------------------------------------------------------------- Maya: save states
+// The host side of the buffers: the primary buffer's mixing memory and audio device,
+// a secondary buffer's resampling memory (made again when needed).
+
+int DSound_IsPrimary(void *buffer)
+{
+    return ((struct IDirectSoundBuffer_c *)buffer)->primary ? 1 : 0;
+}
+
+void DSound_Lock(void *primary, int lock)
+{
+    struct IDirectSoundBuffer_c *p = (struct IDirectSoundBuffer_c *)primary;
+    if (lock) SDL_LockAudioDevice(p->device_id);
+    else SDL_UnlockAudioDevice(p->device_id);
+}
+
+void DSound_GetHost(void *primary, void **conv, void **accum, uint32_t *device)
+{
+    struct IDirectSoundBuffer_c *p = (struct IDirectSoundBuffer_c *)primary;
+    *conv = p->conv_data;
+    *accum = p->accum_data;
+    *device = (uint32_t)p->device_id;
+}
+
+void DSound_SetHost(void *primary, void *conv, void *accum, uint32_t device)
+{
+    struct IDirectSoundBuffer_c *p = (struct IDirectSoundBuffer_c *)primary;
+    p->conv_data = (int16_t *)conv;
+    p->accum_data = (int32_t *)accum;
+    p->device_id = (SDL_AudioDeviceID)device;
+}
+
+void DSound_ClearHost(void *secondary)
+{
+    struct IDirectSoundBuffer_c *b = (struct IDirectSoundBuffer_c *)secondary;
+    b->resample_buffer = NULL;
+#ifdef USE_SPEEXDSP_RESAMPLER
+    b->resampler = NULL;
+#endif
 }

@@ -123,6 +123,9 @@ static char SourcePath[256]; // byte_4F10A0
 //static uint32_t dword_4F11A0;
 static IndexInfo *IndexFileBuffer; // dword_4F11A4
 
+// Maya: low-memory copies of the paths given to the game (see RecordGetDataFilePathAndOffset)
+static char *GuestPaths[255];
+
 
 static void CloseDatabaseFiles(void);
 static int GetDataFilePath(const char *FileName, char *FilePath);
@@ -534,7 +537,6 @@ const char * CCALL RecordGetDataFilePathAndOffset(uint32_t RecordKey, uint32_t *
         else
         {
             // Maya: the game is 32-bit and this table is not in its memory: give it a copy there
-            static char *GuestPaths[255];
             RecordClose(RecordHandle);
 #ifdef DEBUG_DATABASE
             eprintf("%s\n", DatabaseFiles[DatabaseNumber].Path);
@@ -1396,3 +1398,43 @@ loc_446A06:
 #undef READ_MORE_DATA
 }
 
+
+
+// ---------------------------------------------------------------- Maya: save states
+// The open records (their positions) and the level iterator; the database files stay open.
+
+#include <string>
+
+void DataFiles_SaveState(std::string &out)
+{
+    uint32_t n = NumberOfRecords;
+    int64_t cur = CurrentIndex ? (int64_t)(CurrentIndex - IndexFileBuffer) : -1;
+    out.append((const char *)&n, 4);
+    out.append((const char *)&cur, 8);
+    out.append((const char *)RecordBuffer, n * sizeof(RecordInfo));
+}
+
+bool DataFiles_LoadState(const std::string &in, size_t &p)
+{
+    uint32_t n;
+    int64_t cur;
+    if (p + 12 > in.size()) return false;
+    memcpy(&n, in.data() + p, 4);
+    memcpy(&cur, in.data() + p + 4, 8);
+    if (p + 12 + (size_t)n * sizeof(RecordInfo) > in.size() || cur >= (int64_t)NumberOfIndices) return false;
+    p += 12;
+    if (n > NumberOfRecords)
+    {
+        RecordInfo *bigger = AllocateRecordBuffer(n);
+        free(RecordBuffer);
+        RecordBuffer = bigger;
+        NumberOfRecords = n;
+    }
+    for (uint32_t i = 0; i < NumberOfRecords; i++) RecordBuffer[i].IndexNumber = -1;
+    memcpy(RecordBuffer, in.data() + p, (size_t)n * sizeof(RecordInfo));
+    p += (size_t)n * sizeof(RecordInfo);
+    CurrentIndex = cur >= 0 ? IndexFileBuffer + cur : NULL;
+    // the copies of the paths were in the memory just replaced
+    for (int i = 0; i < 255; i++) GuestPaths[i] = NULL;
+    return true;
+}

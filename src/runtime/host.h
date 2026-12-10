@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace host {
 
@@ -47,6 +48,12 @@ void checkpoint();
 bool paused();
 void set_paused(bool p);           // frontend
 bool quitting();                   // the session is ending: game threads should stop
+// Save states: let paused game threads run on to a safe place (on), the game clock
+// (continues from `ms`), the last frame, and no input left over
+void wake_paused(bool on);
+void set_ticks_ms(uint64_t ms);
+void copy_frame(std::vector<uint16_t>& out);
+void clear_events();
 
 // ---------------------------------------------------------------- sound
 // Volume scale applied by the DirectSound mixer (0..1), and music (MP3 streams)

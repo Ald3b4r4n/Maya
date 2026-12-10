@@ -68,5 +68,7 @@ void CCALL sync_c(void);
 
 int CLIB_FindFile(const char *src, char *dst);
 
+extern uint32_t CLIB_rand_state;  // Maya: rand_c, kept by save states
+
 #endif
 

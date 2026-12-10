@@ -40,6 +40,7 @@
 #include "MSS.h"
 #include "Game-DataFiles.h"
 #include "Game-Memory.h"
+#include "savestate_hooks.h"
 #include "WinApi-kernel32.h"
 
 typedef struct _SE_struc_4 // final size
@@ -154,7 +155,9 @@ static void SE_timer_main(void)
             next = std::chrono::steady_clock::now();  // fell behind (debugger, suspend): do not catch up
         }
         SoundEngine_Counter++;
+        ss_timer_lock();
         WriteFile_c(hWritePipe, &PipeValue, 4, &NumberOfBytesWritten, NULL);
+        ss_timer_unlock();
     }
 }
 
@@ -402,6 +405,13 @@ static off_t SE_lseek_CB_9(SE_struc_9 *struc9, off_t offset, int whence)
     }
 
     return offset;
+}
+
+// Maya: save states recreate the music streams with these callbacks
+void SoundEngine_StreamCallbacks(void **read9, void **seek9)
+{
+    *read9 = (void *)&SE_read_CB_9;
+    *seek9 = (void *)&SE_lseek_CB_9;
 }
 
 // sub_468D10

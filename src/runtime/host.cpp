@@ -27,7 +27,7 @@ std::atomic<uint8_t> g_keys[256];
 
 // clock
 using clk = std::chrono::steady_clock;
-const clk::time_point g_start = clk::now();
+clk::time_point g_start = clk::now();  // moved by set_ticks_ms (save states)
 std::mutex g_pause_mtx;
 std::condition_variable g_pause_cv;
 bool g_paused = false;
@@ -171,10 +171,36 @@ void clear_input() {
 uint32_t ticks_ms() { return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(game_elapsed()).count(); }
 uint64_t ticks_us() { return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(game_elapsed()).count(); }
 
+std::atomic<bool> g_wake{false};
+
 void checkpoint() {
     if (!g_paused_flag.load(std::memory_order_relaxed)) return;
     std::unique_lock<std::mutex> lk(g_pause_mtx);
-    g_pause_cv.wait(lk, [] { return !g_paused || g_quitting; });
+    g_pause_cv.wait(lk, [] { return !g_paused || g_quitting || g_wake.load(); });
+}
+
+void wake_paused(bool on) {
+    {
+        std::lock_guard<std::mutex> lk(g_pause_mtx);
+        g_wake = on;
+    }
+    g_pause_cv.notify_all();
+}
+
+void set_ticks_ms(uint64_t ms) {
+    std::lock_guard<std::mutex> lk(g_pause_mtx);
+    const clk::time_point now = g_paused ? g_pause_began : clk::now();
+    g_start = now - g_paused_total - std::chrono::milliseconds(ms);
+}
+
+void copy_frame(std::vector<uint16_t>& out) {
+    std::lock_guard<std::mutex> lk(g_frame_mtx);
+    out = g_frame;
+}
+
+void clear_events() {
+    std::lock_guard<std::mutex> lk(g_ev_mtx);
+    g_events.clear();
 }
 
 bool paused() { return g_paused_flag; }

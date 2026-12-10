@@ -33,6 +33,7 @@ bool loaded();
 
 // A battle is on (between the game's battle start and end)
 bool in_battle();
+void set_in_battle(bool on);   // save states
 
 // One line about the game thread's CPU (diagnostics)
 std::string debug_status();

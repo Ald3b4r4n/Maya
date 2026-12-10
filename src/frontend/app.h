@@ -16,7 +16,7 @@ namespace maya {
 
 int run_app(int argc, char* argv[]);
 
-enum Page : int { PAGE_HOME, PAGE_CHEATS, PAGE_CONTROLS, PAGE_SETTINGS, PAGE_ABOUT, PAGE_COUNT };
+enum Page : int { PAGE_HOME, PAGE_STATES, PAGE_CHEATS, PAGE_CONTROLS, PAGE_SETTINGS, PAGE_ABOUT, PAGE_COUNT };
 
 constexpr const char* kRepoUrl = "https://github.com/Ald3b4r4n/Maya";
 constexpr const char* kReleasesUrl = "https://github.com/Ald3b4r4n/Maya/releases";
@@ -89,6 +89,14 @@ struct App {
     void apply_window();
     void apply_audio();
     void save_cfg() { cfg.save(cfg_path); }
+
+    // Save states (runtime/savestate.h): slot 0 is the quick one (F6 / F9)
+    static constexpr int kStateSlots = 6;
+    std::string state_path(int slot) const;
+    bool state_save(int slot);
+    bool state_load(int slot);      // also before the game started: it starts it
+    int state_load_pending = -1;    // a load asked for before the game started
+    void state_poll();              // the outcome, as a toast
 
     // UI (ui.cpp)
     void ui_init();

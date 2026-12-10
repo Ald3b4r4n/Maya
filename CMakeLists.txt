@@ -44,6 +44,19 @@ FetchContent_Declare(minimp3
   SOURCE_SUBDIR no-cmake)
 FetchContent_MakeAvailable(minimp3)
 
+# zstd (BSD): compresses save states
+set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
+set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(zstd
+  URL https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+  URL_HASH SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+  SOURCE_SUBDIR build/cmake)
+FetchContent_MakeAvailable(zstd)
+
 # stb_image (public domain / MIT): decodes the menu's art (JPEG)
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb.git
@@ -79,9 +92,11 @@ add_library(mayacore STATIC
   src/runtime/host.cpp
   src/runtime/mss_minimp3.cpp
   src/runtime/qtml.cpp
+  src/runtime/savestate.cpp
   src/runtime/user32.cpp)
 target_include_directories(mayacore PUBLIC src PRIVATE src/runtime ${minimp3_SOURCE_DIR})
-target_link_libraries(mayacore PUBLIC SDL3::SDL3-static)
+target_link_libraries(mayacore PUBLIC SDL3::SDL3-static PRIVATE libzstd_static)
+target_include_directories(mayacore PRIVATE ${zstd_SOURCE_DIR}/lib)
 target_compile_definitions(mayacore PUBLIC MAYA_VERSION="${MAYA_VERSION}" PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
 if(MSVC)
   # /EHs: the game's exit unwinds through the C-linkage Windows functions

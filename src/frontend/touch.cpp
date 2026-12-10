@@ -52,6 +52,7 @@ void TouchControls::layout(const SDL_FRect& win, const SDL_FRect& safe, const SD
     const float lh = lw * 0.62f;
     buttons_[0].r = {lx, safe.y + gap, lw, lh};
     buttons_[14].r = {lx, safe.y + gap * 2 + lh, lw, lh};
+    buttons_[15].r = {lx, safe.y + gap * 3 + lh * 2, lw, lh};
     buttons_[1].r = {lx, safe.y + h - gap - lh * 2 - gap, lw, lh};
     buttons_[2].r = {lx, safe.y + h - gap - lh, lw, lh};
 }
@@ -127,6 +128,10 @@ void TouchControls::finger(const SDL_TouchFingerEvent& f, Uint32 type, const Con
             haptic_ = true;
             if (bt.special == 1) menu_tap_ = true;
             else if (bt.special == 2) rclick_next_ = !rclick_next_;
+            else if (bt.special == 3) {
+                run_lock_ = !run_lock_;
+                key(0x10, run_lock_);  // VK_SHIFT
+            }
             else key(bt.vkey, true);
             fingers_[f.fingerID] = fg;
             return;
@@ -219,6 +224,8 @@ void TouchControls::clear() {
         if (fg.role == kButton && fg.button >= 0 && buttons_[fg.button].vkey) key(buttons_[fg.button].vkey, false);
     }
     if (left_held_) mouse(0, false);
+    if (run_lock_) key(0x10, false);
+    run_lock_ = false;
     for (Button& b : buttons_) b.held = false;
     fingers_.clear();
 }
@@ -228,7 +235,7 @@ void TouchControls::draw(ImDrawList* dl, ImFont* font, const Config& c, float) {
     for (int i = 0; i < kButtons; i++) {
         const Button& b = buttons_[i];
         const ImVec2 a(b.r.x, b.r.y), z(b.r.x + b.r.w, b.r.y + b.r.h);
-        const bool lit = b.held || (b.special == 2 && rclick_next_);
+        const bool lit = b.held || (b.special == 2 && rclick_next_) || (b.special == 3 && run_lock_);
         const float round = std::min(b.r.w, b.r.h) * 0.28f;
         const int fill = int((lit ? 210 : 120) * op);
         dl->AddRectFilled(a, z, lit ? rgba(110, 80, 240, fill) : rgba(20, 18, 46, fill), round);

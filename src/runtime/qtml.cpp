@@ -510,6 +510,10 @@ struct NativeEvent { uint32_t hWnd, Msg, wParam, lParam, time, x, y; };
 
 }  // namespace
 
+// Maya: save states wait until no movie is open
+std::atomic<int> g_movies_alive{0};
+int qtml_movies_alive() { return g_movies_alive.load(); }
+
 extern "C" {
 
 int16_t CCALL InitializeQTML_c(int32_t) { return 0; }
@@ -559,6 +563,7 @@ int16_t CCALL OpenMovieFile_c(const void* fileSpec, int16_t* resRefNum, int8_t) 
         return -43;  // fnfErr: the game goes on without it
     }
     g_open[slot] = m;
+    g_movies_alive++;
     *resRefNum = int16_t(slot + 1);
     return 0;
 }
@@ -633,6 +638,7 @@ void CCALL DisposeMovie_c(void* theMovie) {
     for (MovieRec*& o : g_open)
         if (o == m) o = nullptr;
     delete m;
+    g_movies_alive--;
     x86_free(theMovie);
 }
 

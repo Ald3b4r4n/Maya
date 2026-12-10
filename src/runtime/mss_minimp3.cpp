@@ -4,6 +4,7 @@
 // game asks for 44100 Hz, mono, signed 16-bit samples.
 #include "MSS.h"
 #include "Game-Memory.h"
+#include "savestate_hooks.h"
 
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_NO_SIMD
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -79,6 +81,59 @@ bool next_frame(Mp3Stream* s) {
 
 }  // namespace
 
+// Maya: save states. A stream is kept whole (decoder, undecoded and decoded data) so the
+// music goes on from the same sample after a load.
+namespace mss_state {
+
+template <class T> void put(std::string& o, const T& v) { o.append(reinterpret_cast<const char*>(&v), sizeof(T)); }
+template <class T> bool take(const std::string& i, size_t& p, T& v) {
+    if (p + sizeof(T) > i.size()) return false;
+    std::memcpy(&v, i.data() + p, sizeof(T));
+    p += sizeof(T);
+    return true;
+}
+
+void save(void* host_stream, std::string& out) {
+    const Mp3Stream* s = static_cast<const Mp3Stream*>(host_stream);
+    put(out, s->dec);
+    put(out, (uint64_t)s->in.size());
+    out.append(reinterpret_cast<const char*>(s->in.data()), s->in.size());
+    put(out, (uint64_t)s->in_pos);
+    put(out, (uint8_t)s->eof);
+    put(out, (uint64_t)s->pcm.size());
+    out.append(reinterpret_cast<const char*>(s->pcm.data()), s->pcm.size() * 2);
+    put(out, (uint64_t)s->pcm_pos);
+    put(out, (int32_t)s->rate);
+    put(out, s->frac);
+    put(out, s->last);
+}
+
+// A new stream for the game's handle `cell`, from save(); nullptr if `in` is damaged
+void* load(void* user, void* read_cb, void* seek_cb, const std::string& in, size_t& p) {
+    auto* s = new Mp3Stream;
+    s->user = user;
+    s->read_cb = reinterpret_cast<ssize_t (*)(void*, void*, size_t)>(read_cb);
+    s->seek_cb = reinterpret_cast<off_t (*)(void*, off_t, int)>(seek_cb);
+    uint64_t n = 0, pos = 0, pn = 0, ppos = 0;
+    uint8_t eof = 0;
+    int32_t rate = 0;
+    bool ok = take(in, p, s->dec) && take(in, p, n) && p + n <= in.size();
+    if (ok) { s->in.assign(in.data() + p, in.data() + p + n); p += n; }
+    ok = ok && take(in, p, pos) && take(in, p, eof) && take(in, p, pn) && p + pn * 2 <= in.size();
+    if (ok) { s->pcm.resize(pn); std::memcpy(s->pcm.data(), in.data() + p, pn * 2); p += pn * 2; }
+    ok = ok && take(in, p, ppos) && take(in, p, rate) && take(in, p, s->frac) && take(in, p, s->last);
+    if (!ok || pos > s->in.size() || ppos > s->pcm.size()) { delete s; return nullptr; }
+    s->in_pos = (size_t)pos;
+    s->eof = eof != 0;
+    s->pcm_pos = (size_t)ppos;
+    s->rate = rate;
+    return s;
+}
+
+void destroy(void* host_stream) { delete static_cast<Mp3Stream*>(host_stream); }
+
+}  // namespace mss_state
+
 extern "C" uint32_t CCALL ASI_startup_c(void) {
     if (g_started) { g_started++; return 2; }  // ASI_ALREADY_STARTED
     g_started = 1;
@@ -103,6 +158,7 @@ void* ASI_stream_open_mpg123(void* user, ssize_t (*read_CB)(void*, void*, size_t
     void** cell = static_cast<void**>(x86_malloc(sizeof(void*)));
     if (!cell) { delete s; return nullptr; }
     *cell = s;
+    ss_track_mp3(cell, user, (void*)read_CB);
     return cell;
 }
 
@@ -110,6 +166,7 @@ extern "C" uint32_t CCALL ASI_stream_close_c(void* stream) {
     if (!g_started) return 8;
     if (stream) {
         void** cell = static_cast<void**>(stream);
+        ss_untrack_mp3(cell);
         delete static_cast<Mp3Stream*>(*cell);
         x86_free(cell);
     }

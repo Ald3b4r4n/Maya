@@ -80,7 +80,7 @@ android {
     }
 }
 
-// Name the APK after the version: Maya-0.3.0-android-arm64.apk
+// Name the APK after the version: Maya-0.4.0-android-arm64.apk
 android.applicationVariants.all {
     outputs.all {
         (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =

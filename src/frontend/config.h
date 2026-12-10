@@ -48,6 +48,9 @@ struct Config {
     bool cheat_full_core = false;     // the party's core always fully charged in combat
     bool cheat_hide_text = false;     // no text boxes (screenshots)
     bool cheat_fps = false;           // the game's own frame counter
+    bool cheat_infinite_hp = false;   // the party's hit points stay full
+    bool cheat_infinite_money = false;  // the money never goes down
+    bool cheat_keep_items = false;    // consumables never run out
 
     // Touch (Android)
     bool touch_controls = true;

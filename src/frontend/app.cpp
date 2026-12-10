@@ -14,6 +14,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "runtime/host_frontend.h"
 #include "runtime/runtime.h"
+#include "runtime/savestate.h"
 #if defined(__ANDROID__)
 #include "frontend/android.h"
 #endif
@@ -126,6 +127,13 @@ void pad_button(App& app, SDL_GamepadButton b, bool down) {
 
 // Sticks move the pointer; the left trigger slows it down, for precise clicks
 void pad_pointer(App& app, float dt) {
+    // RT held: the party runs (Shift held)
+    static bool run = false;
+    const bool rt = app.pad && SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
+    if (rt != run) {
+        run = rt;
+        send_key(0x10, run, 0x2A);
+    }
     if (!app.pad) return;
     auto axis = [&](SDL_GamepadAxis a) {
         float v = SDL_GetGamepadAxis(app.pad, a) / 32767.0f;
@@ -190,6 +198,37 @@ void App::check_game_dir() {
     if (checked_dir == cfg.game_dir) return;
     checked_dir = cfg.game_dir;
     game_check = cfg.game_dir.empty() ? tr("Choose the folder of your Septerra Core installation.") : runtime::check_game_dir(cfg.game_dir);
+}
+
+std::string App::state_path(int slot) const {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(base_dir + "states"), ec);
+    return base_dir + "states/" + (slot == 0 ? std::string("quick") : "slot" + std::to_string(slot)) + ".mayastate";
+}
+
+bool App::state_save(int slot) {
+    if (!booted) return false;
+    if (!savestate::request(savestate::OP_SAVE, state_path(slot))) return false;
+    if (menu_open) set_menu(false);  // it happens at the game's next safe place
+    return true;
+}
+
+bool App::state_load(int slot) {
+    if (!booted) {
+        req_boot = true;  // start the game; the load waits until its sound is up
+    }
+    if (!savestate::request(savestate::OP_LOAD, state_path(slot))) return false;
+    if (menu_open && booted) set_menu(false);
+    return true;
+}
+
+void App::state_poll() {
+    savestate::Op op;
+    bool ok;
+    std::string msg;
+    if (!savestate::take_result(op, ok, msg)) return;
+    if (ok) show_toast(op == savestate::OP_SAVE ? tr("State saved") : tr("State loaded"));
+    else show_toast(std::string(op == savestate::OP_SAVE ? tr("Could not save the state: ") : tr("Could not load the state: ")) + tr(msg.c_str()), 5.0);
 }
 
 bool App::boot_game() {
@@ -585,6 +624,11 @@ int run_app(int argc, char* argv[]) {
                         app.set_menu(!app.menu_open);
                         break;
                     }
+                    if (app.booted && (e.key.scancode == SDL_SCANCODE_F6 || e.key.scancode == SDL_SCANCODE_F9)) {
+                        if (e.key.scancode == SDL_SCANCODE_F6) app.state_save(0);
+                        else app.state_load(0);
+                        break;
+                    }
                 }
                 if (playing && !e.key.repeat) {
                     const int vk = vkey_from_scancode(e.key.scancode);
@@ -643,6 +687,13 @@ int run_app(int argc, char* argv[]) {
                 }
                 if (sc.what == "key") { send_key(sc.a, true, sc.b); send_key(sc.a, false, sc.b); }
                 if (sc.what == "menu") app.set_menu(!app.menu_open);
+                if (sc.what == "kdown") send_key(sc.a, true, sc.b);
+                if (sc.what == "kup") send_key(sc.a, false, sc.b);
+                if (sc.what == "money") cheats::set_money(sc.a);
+                if (sc.what == "item") cheats::add_item(sc.a, sc.b);
+                if (sc.what == "page") app.page = std::clamp(sc.a, 0, PAGE_COUNT - 1);
+                if (sc.what == "save") app.state_save(sc.a);
+                if (sc.what == "load") app.state_load(sc.a);
                 std::fprintf(stderr, "maya: input %s %d %d\n", sc.what.c_str(), sc.a, sc.b);
             }
         }
@@ -702,6 +753,7 @@ int run_app(int argc, char* argv[]) {
         if (app.booted) draw_game(app);
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
+        app.state_poll();
         ImGui::NewFrame();
         app.touch_menu.frame(ImGui::GetIO().DeltaTime);
         app.ui_frame();

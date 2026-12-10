@@ -9,6 +9,7 @@
 // The addresses below (functions replaced by the host, small patches) come from
 // SR-Septerra's description of the 1.04 executable (SRW-games/Septerra Core, MIT).
 #include "runtime/runtime.h"
+#include "runtime/savestate.h"
 #include "runtime/host.h"
 #include "runtime/host_frontend.h"
 #include "x86/cpu.h"
@@ -25,6 +26,7 @@
 #include "WinApi-ddraw.h"
 #include "WinApi-dsound.h"
 #include "WinApi-gdi32.h"
+#include "WinApi.h"
 #include "WinApi-kernel32.h"
 #include "WinApi-user32.h"
 #include "WinApi-winmm.h"
@@ -260,6 +262,31 @@ void* map_fixed(uint32_t addr, uint32_t size) {
 
 template <class T> T get(const std::string& s, size_t o) { T v{}; if (o + sizeof(T) <= s.size()) std::memcpy(&v, s.data() + o, sizeof(T)); return v; }
 
+// Save states: the main thread's safe places (its message calls) and the sound
+// thread's (waiting on the sound pipe) go through savestate first.
+x86::HookFn g_orig_peek = nullptr, g_orig_get = nullptr, g_orig_wait = nullptr, g_orig_read = nullptr;
+
+void w_peek(x86::Cpu& c) { if (!savestate::gate_main(c)) g_orig_peek(c); }
+void w_get(x86::Cpu& c) { if (!savestate::gate_main(c)) g_orig_get(c); }
+void w_wait(x86::Cpu& c) { if (!savestate::gate_main(c)) g_orig_wait(c); }
+void w_read(x86::Cpu& c) {
+    const uint32_t h = x86::arg(c, 0);
+    if (h >= 0x10000 && h < 0xFFFFFFF0u && x86::rd32(h) == HT_PIPE && savestate::gate_reader(c, x86::ptr(h))) return;
+    g_orig_read(c);
+}
+
+uint32_t crc32_of(const std::string& d) {
+    uint32_t table[256];
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        table[i] = c;
+    }
+    uint32_t crc = 0xFFFFFFFFu;
+    for (unsigned char ch : d) crc = table[(crc ^ ch) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
 bool load_image(const std::string& exe, std::string& err) {
     if (exe.size() < 0x400 || exe[0] != 'M' || exe[1] != 'Z') { err = "septerra.exe is not a Windows program"; return false; }
     uint32_t pe = get<uint32_t>(exe, 0x3C);
@@ -277,6 +304,8 @@ bool load_image(const std::string& exe, std::string& err) {
     }
     uint8_t* img = static_cast<uint8_t*>(map_fixed(kImageBase, imgsize));
     if (!img) { err = "could not reserve the game's memory at 0x400000"; return false; }
+    savestate::set_image(kImageBase, imgsize);
+    savestate::set_exe_crc(crc32_of(exe));
     std::memset(img, 0, imgsize);
     std::memcpy(img, exe.data(), std::min<size_t>(hdrsize, exe.size()));
     uint32_t sec = opt + optsz;
@@ -364,6 +393,14 @@ void register_functions() {
     g_fns["_CIatan2_asm2c"] = h_ciatan2;
     g_fns["_CIfmod_asm2c"] = h_cifmod;
     g_fns["_CIpow_asm2c"] = h_cipow;
+    g_orig_peek = g_fns["PeekMessageA_asm2c"];
+    g_orig_get = g_fns["GetMessageA_asm2c"];
+    g_orig_wait = g_fns["WaitMessage_asm2c"];
+    g_orig_read = g_fns["ReadFile_asm2c"];
+    g_fns["PeekMessageA_asm2c"] = w_peek;
+    g_fns["GetMessageA_asm2c"] = w_get;
+    g_fns["WaitMessage_asm2c"] = w_wait;
+    g_fns["ReadFile_asm2c"] = w_read;
 }
 
 x86::Cpu* g_game_cpu = nullptr;
@@ -371,6 +408,7 @@ x86::Cpu* g_game_cpu = nullptr;
 void game_thread_main() {
     x86::Cpu& c = x86::this_cpu();
     g_game_cpu = &c;
+    savestate::set_main_cpu(&c);
     int code = 0;
     try {
         char* cmd = static_cast<char*>(x86_malloc(64));
@@ -401,11 +439,13 @@ extern "C" uint32_t CCALL MessageProc_asm(const char* text, uint32_t type, uint3
 
 extern "C" void CCALL run_thread_asm(void* arglist, void (*start)(void*)) {
     x86::Cpu& c = x86::this_cpu();
+    savestate::register_thread(&c);
     try {
         uint32_t a[1] = {x86::gaddr(arglist)};
         x86::call(c, x86::gaddr((const void*)start), 1, a);
     } catch (const GameExit&) {
     }
+    savestate::unregister_thread(&c);
     x86::release_this_cpu();
 }
 
@@ -508,6 +548,7 @@ bool start(const Options& opt, std::string& error) {
 
 bool running() { return g_running; }
 bool in_battle() { return g_in_battle; }
+void set_in_battle(bool on) { g_in_battle = on; }
 
 std::string debug_status() {
     x86::Cpu* c = g_game_cpu;

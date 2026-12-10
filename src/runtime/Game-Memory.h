@@ -27,6 +27,8 @@
 
 #ifdef __cplusplus
 
+#include <cstdint>
+
 int x86_init_malloc(void);
 void x86_deinit_malloc(void);
 
@@ -37,6 +39,23 @@ void *x86_realloc(void *ptr, unsigned int size);
 
 void *map_memory_32bit(unsigned int size, int only_address_space);
 void unmap_memory_32bit(void *mem, unsigned int size);
+
+// Maya: save states. The game's heap is a list of blocks of low memory; a state keeps
+// their addresses, their allocator bookkeeping and their contents.
+typedef struct {
+    uint32_t address;
+    int32_t size, offset_first_free, offset_largest_free, offset_largest_free_prev;
+} x86_heap_block_info;
+void x86_heap_lock(void);
+void x86_heap_unlock(void);
+// The blocks, oldest first; returns how many there are (at most `max` are written)
+int x86_heap_blocks(x86_heap_block_info *out, int max);
+// Calls `cb` for the free space of a block (past each free block's 8-byte header)
+void x86_heap_free_ranges(uint32_t address, void (*cb)(void *user, uint32_t start, uint32_t length), void *user);
+// Makes the heap exactly these blocks (oldest first), mapping missing ones at their
+// addresses and unmapping the others. Contents are left as they are. 0 = done; on an
+// error (an address that cannot be mapped) nothing is changed.
+int x86_heap_set_blocks(const x86_heap_block_info *blocks, int count);
 
 #ifdef PTROFS_64BIT
 

@@ -40,7 +40,7 @@ private:
         const char* label;
         const char* sub;   // the key, small under the label
         int vkey;          // 0: special
-        int special;       // 1 = menu, 2 = right-click switch
+        int special;       // 1 = menu, 2 = right-click switch, 3 = run switch (Shift held)
         SDL_FRect r{};
         float anim = 0;
         bool held = false;
@@ -67,7 +67,7 @@ private:
     float density_ = 1.0f;
     float slop_ = 12.0f;
     // Labels go through tr(); the keys are the game's (septerra.ini, [HotKeys]).
-    Button buttons_[15] = {
+    Button buttons_[16] = {
         {"MENU", "", 0, 1},       {"ESC", "Esc", 0x1B, 0},   {"R-CLICK", "next tap", 0, 2},
         {"1", "Q", 'Q', 0},       {"2", "A", 'A', 0},        {"3", "Y", 'Y', 0},
         {"SKILL", "W", 'W', 0},   {"CARD", "E", 'E', 0},     {"ITEM", "R", 'R', 0},
@@ -75,8 +75,10 @@ private:
         {"ENTER", "", 0x0D, 0},
         {"PARTY", "Space", ' ', 0},  // the subscreens: stats, skills, cards, items, equipment
         {"MAP", "Tab", 0x09, 0},     // explore / map
+        {"RUN", "Shift", 0, 3},      // the party runs while Shift is held: on / off
     };
-    static constexpr int kButtons = 15;
+    static constexpr int kButtons = 16;
+    bool run_lock_ = false;
     std::map<SDL_FingerID, Finger> fingers_;
     bool rclick_next_ = false;
     bool menu_tap_ = false, haptic_ = false;

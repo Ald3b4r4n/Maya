@@ -90,6 +90,7 @@ static clockid_t monotonic_clock_id;
 #include "host.h"
 #include <chrono>
 #include <thread>
+#include "savestate_hooks.h"
 #include "Game-Memory.h"
 
 
@@ -408,6 +409,7 @@ uint32_t CCALL CloseHandle_c(void *hObject)
                 fclose((FILE *)hFile->f);
             }
 
+            ss_untrack_handle(hFile);
             x86_free(hFile);
 
             return 1;
@@ -424,6 +426,7 @@ uint32_t CCALL CloseHandle_c(void *hObject)
 #endif
             }
 
+            ss_untrack_handle(hPipe);
             x86_free(hPipe);
 
             return 1;
@@ -661,6 +664,11 @@ void * CCALL CreateFileA_c(const char *lpFileName, uint32_t dwDesiredAccess, uin
     {
         fseek((FILE *)ret->fh.f, 0, SEEK_SET);
     }
+#ifdef _WIN32
+    ss_track_file(ret, lpFileName, mode);
+#else
+    ss_track_file(ret, buf, mode);
+#endif
 
 #ifdef DEBUG_KERNEL32
     eprintf("0x%" PRIxPTR "\n", (uintptr_t)ret);
@@ -750,6 +758,8 @@ uint32_t CCALL CreatePipe_c(PTR32(void) *hReadPipe, PTR32(void) *hWritePipe, voi
 
         *hReadPipe = hread;
         *hWritePipe = hwrite;
+        ss_track_pipe(hread);
+        ss_track_pipe(hwrite);
 
 #ifdef DEBUG_KERNEL32
         eprintf("OK: 0x%" PRIxPTR ", 0x%" PRIxPTR "\n", (uintptr_t)hread, (uintptr_t)hwrite);
@@ -764,6 +774,7 @@ uint32_t CCALL CreatePipe_c(PTR32(void) *hReadPipe, PTR32(void) *hWritePipe, voi
 
 void CCALL DeleteCriticalSection_c(void *lpCriticalSection)
 {
+    ss_untrack_cs(lpCriticalSection);
 #ifdef DEBUG_KERNEL32
     eprintf("DeleteCriticalSection: 0x%" PRIxPTR "\n", (uintptr_t)lpCriticalSection);
 #endif
@@ -1676,6 +1687,7 @@ void CCALL InitializeCriticalSection_c(void *lpCriticalSection)
         InitializeCriticalSection(critical_section);
 
         *(LPCRITICAL_SECTION *)lpCriticalSection = critical_section;
+        ss_track_cs(lpCriticalSection);
     }
 #else
     pthread_mutexattr_t attr;
@@ -1690,6 +1702,7 @@ void CCALL InitializeCriticalSection_c(void *lpCriticalSection)
     pthread_mutexattr_destroy(&attr);
 
     *(pthread_mutex_t **)lpCriticalSection = mutex;
+    ss_track_cs(lpCriticalSection);
 
     return;
 

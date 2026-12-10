@@ -262,13 +262,15 @@ int32_t CCALL system_c(const char *command)
     return 0;
 }
 
+uint32_t CLIB_rand_state = 1;
+
 void CCALL srand_c(uint32_t seed)
 {
 #ifdef DEBUG_CLIB
     eprintf("srand: 0x%x\n", seed);
 #endif
 
-    srand(seed);
+    CLIB_rand_state = seed;
 }
 
 int32_t CCALL rand_c(void)
@@ -277,8 +279,9 @@ int32_t CCALL rand_c(void)
     eprintf("rand\n");
 #endif
 
-    // Microsoft implementation returns values in range 0-0x7fff
-    return rand() & 0x7fff;
+    // Maya: the Microsoft C library's generator, whose state a save state keeps
+    CLIB_rand_state = CLIB_rand_state * 214013u + 2531011u;
+    return (int32_t)((CLIB_rand_state >> 16) & 0x7fff);
 }
 
 

@@ -11,6 +11,7 @@ release zip.
 | Dear ImGui | v1.92.9 | MIT | https://github.com/ocornut/imgui |
 | minimp3 | 7f46205 | CC0 1.0 | https://github.com/lieff/minimp3 |
 | stb_image | 6b5799b | MIT or public domain | https://github.com/nothings/stb (decodes the menu's art) |
+| zstd | 1.6.0 | BSD (Maya uses it under the BSD licence of its dual BSD / GPLv2 licensing) | https://github.com/facebook/zstd (compresses save states) |
 | AMD FidelityFX Super Resolution 1.0 (EASU, RCAS) | 1.0 | MIT | https://github.com/GPUOpen-Effects/FidelityFX-FSR, ported to GLSL in `shaders/fsr_easu.frag` and `shaders/fsr_rcas.frag` (`licenses/AMD-FSR1-LICENSE.txt`) |
 | xBR level 2, by Hyllian | - | MIT | `shaders/xbr.frag` (`licenses/xBR-LICENSE.txt`) |
 

@@ -1238,6 +1238,163 @@ error1:
 #endif
 }
 
+// ---------------------------------------------------------------- Maya: save states
+
+void x86_heap_lock(void) { LOCK_MUTEX }
+void x86_heap_unlock(void) { UNLOCK_MUTEX }
+
+int x86_heap_blocks(x86_heap_block_info *out, int max)
+{
+    int n = 0;
+    for (heapblock_t *b = last_heapblock; b != NULL; b = b->prev_block) n++;
+    int i = n;
+    for (heapblock_t *b = last_heapblock; b != NULL; b = b->prev_block)
+    {
+        i--;
+        if (i < max)
+        {
+            out[i].address = (uint32_t)(uintptr_t)b->address;
+            out[i].size = b->size;
+            out[i].offset_first_free = b->offset_first_free;
+            out[i].offset_largest_free = b->offset_largest_free;
+            out[i].offset_largest_free_prev = b->offset_largest_free_prev;
+        }
+    }
+    return n;
+}
+
+void x86_heap_free_ranges(uint32_t address, void (*cb)(void *user, uint32_t start, uint32_t length), void *user)
+{
+    for (heapblock_t *b = last_heapblock; b != NULL; b = b->prev_block)
+    {
+        if ((uint32_t)(uintptr_t)b->address != address) continue;
+        int32_t offset = b->offset_first_free;
+        while (offset >= 0 && offset < b->size)
+        {
+            memblock_t *f = (memblock_t *)(b->address + offset);
+            if (f->block_size > (int32_t)sizeof(memblock_t))
+                cb(user, address + (uint32_t)offset + (uint32_t)sizeof(memblock_t), (uint32_t)(f->block_size - (int32_t)sizeof(memblock_t)));
+            if (f->u.offset_next <= offset) break;
+            offset = f->u.offset_next;
+        }
+        return;
+    }
+}
+
+static void *map_memory_at(uint32_t address, int32_t size)
+{
+#ifdef _WIN32
+    return VirtualAlloc((void *)(uintptr_t)address, (SIZE_T)size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_FIXED_NOREPLACE
+    flags |= MAP_FIXED_NOREPLACE;
+#endif
+    void *mem = mmap((void *)(uintptr_t)address, (size_t)size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    if (mem == MAP_FAILED) return NULL;
+    if (mem != (void *)(uintptr_t)address)
+    {
+        munmap(mem, (size_t)size);  // an old kernel took the address as a hint
+        return NULL;
+    }
+    return mem;
+#endif
+}
+
+int x86_heap_set_blocks(const x86_heap_block_info *blocks, int count)
+{
+    if (sizeof(void *) <= 4) return -1;
+
+    // the blocks of now, and which of them stay
+    int cur_n = 0;
+    for (heapblock_t *b = last_heapblock; b != NULL; b = b->prev_block) cur_n++;
+    heapblock_t **cur = (heapblock_t **)calloc(cur_n + 1, sizeof(heapblock_t *));
+    heapblock_t **keep = (heapblock_t **)calloc(count + 1, sizeof(heapblock_t *));
+    uint8_t *mapped = (uint8_t *)calloc(count + 1, 1);
+    if (!cur || !keep || !mapped) { free(cur); free(keep); free(mapped); return -1; }
+    int k = 0;
+    for (heapblock_t *b = last_heapblock; b != NULL; b = b->prev_block) cur[k++] = b;
+
+    for (int i = 0; i < count; i++)
+    {
+        for (int j = 0; j < cur_n; j++)
+        {
+            if (cur[j] && (uint32_t)(uintptr_t)cur[j]->address == blocks[i].address && cur[j]->size == blocks[i].size)
+            {
+                keep[i] = cur[j];
+                cur[j] = NULL;
+                break;
+            }
+        }
+    }
+    // blocks of now that overlap a block to map are released first
+    for (int i = 0; i < count; i++)
+    {
+        if (keep[i]) continue;
+        uint64_t a0 = blocks[i].address, a1 = a0 + (uint32_t)blocks[i].size;
+        for (int j = 0; j < cur_n; j++)
+        {
+            if (!cur[j]) continue;
+            uint64_t b0 = (uint32_t)(uintptr_t)cur[j]->address, b1 = b0 + (uint32_t)cur[j]->size;
+            if (b0 < a1 && a0 < b1)
+            {
+                unmap_memory_32bit(cur[j]->address, cur[j]->size);
+                free(cur[j]);
+                cur[j] = NULL;
+            }
+        }
+    }
+    if (last_released_heapblock != NULL)
+    {
+        unmap_memory_32bit(last_released_heapblock->address, last_released_heapblock->size);
+        free(last_released_heapblock);
+        last_released_heapblock = NULL;
+    }
+    // map the missing blocks
+    int ok = 1;
+    for (int i = 0; i < count && ok; i++)
+    {
+        if (keep[i]) continue;
+        heapblock_t *h = (heapblock_t *)malloc(sizeof(heapblock_t));
+        void *mem = h ? map_memory_at(blocks[i].address, blocks[i].size) : NULL;
+        if (!mem) { free(h); ok = 0; break; }
+        h->address = (uint8_t *)mem;
+        h->size = blocks[i].size;
+        keep[i] = h;
+        mapped[i] = 1;
+    }
+    if (!ok)
+    {
+        // undo: what was mapped here goes; the heap of now stays (minus released overlaps,
+        // which cannot happen for a state of the same game)
+        for (int i = 0; i < count; i++)
+        {
+            if (mapped[i]) { unmap_memory_32bit(keep[i]->address, keep[i]->size); free(keep[i]); }
+        }
+        free(cur); free(keep); free(mapped);
+        return -1;
+    }
+    // the others go
+    for (int j = 0; j < cur_n; j++)
+    {
+        if (cur[j]) { unmap_memory_32bit(cur[j]->address, cur[j]->size); free(cur[j]); }
+    }
+    // the list, oldest first
+    heapblock_t *prev = NULL;
+    for (int i = 0; i < count; i++)
+    {
+        heapblock_t *h = keep[i];
+        h->offset_first_free = blocks[i].offset_first_free;
+        h->offset_largest_free = blocks[i].offset_largest_free;
+        h->offset_largest_free_prev = blocks[i].offset_largest_free_prev;
+        h->prev_block = prev;
+        prev = h;
+    }
+    last_heapblock = prev;
+    free(cur); free(keep); free(mapped);
+    return 0;
+}
+
 void unmap_memory_32bit(void *mem, unsigned int size)
 {
     if (mem != NULL && size != 0)

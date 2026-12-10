@@ -751,6 +751,12 @@ void update_panel(App& app) {
     const float s = app.ui_scale;
     card_begin(app, "updates");
     card_label(app, tr("UPDATES"));
+    if (app.launcher) {  // it installs every release itself; two updaters would fight
+        muted(tr("Maya %s. RecompLauncher keeps Maya up to date."), MAYA_VERSION);
+        card_end();
+        ImGui::Dummy(ImVec2(0, 2 * s));
+        return;
+    }
     switch (u.state) {
     case UPD_IDLE: muted(tr("Maya %s. Looks for a new version on GitHub at start."), MAYA_VERSION); break;
     case UPD_CHECKING: muted(tr("Checking for updates...")); break;

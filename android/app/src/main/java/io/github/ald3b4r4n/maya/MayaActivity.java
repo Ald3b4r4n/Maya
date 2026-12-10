@@ -86,6 +86,14 @@ public class MayaActivity extends SDLActivity {
         }
     }
 
+    // RecompLauncher (recomplauncher.com) opens Maya with the extra RECOMPLAUNCHER = "1".
+    public static boolean fromLauncher() {
+        final Activity a = mSingleton;
+        if (a == null || a.getIntent() == null || a.getIntent().getExtras() == null) return false;
+        final Object v = a.getIntent().getExtras().get("RECOMPLAUNCHER");
+        return v != null && ("1".equals(v.toString()) || "true".equalsIgnoreCase(v.toString()));
+    }
+
     public static String storageRoot() {
         return Environment.getExternalStorageDirectory().getAbsolutePath();
     }

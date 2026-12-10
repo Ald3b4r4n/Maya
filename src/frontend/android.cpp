@@ -54,6 +54,13 @@ bool has_file_access() {
     });
 }
 
+bool from_launcher() {
+    return with_activity([](JNIEnv* env, jclass cls) -> bool {
+        jmethodID m = env->GetStaticMethodID(cls, "fromLauncher", "()Z");
+        return m && env->CallStaticBooleanMethod(cls, m);
+    });
+}
+
 void haptic_tick() {
     with_activity([](JNIEnv* env, jclass cls) -> bool {
         static jmethodID m = nullptr;

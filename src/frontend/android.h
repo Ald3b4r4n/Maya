@@ -6,7 +6,8 @@ namespace maya::android {
 
 std::string files_dir();        // app folder in shared storage: settings, saves, maps
 std::string storage_root();     // the phone's shared storage, e.g. /storage/emulated/0
-bool has_file_access();         // may read the game folder anywhere in shared storage
+bool has_file_access();
+bool from_launcher();           // RecompLauncher opened Maya (the intent's RECOMPLAUNCHER extra)         // may read the game folder anywhere in shared storage
 void request_file_access();     // opens the system's "all files access" screen (or asks)
 void haptic_tick();             // a short vibration (touch controls)
 void haptic_event(int ms, int amplitude);  // a longer one for game events (amplitude 1..255)

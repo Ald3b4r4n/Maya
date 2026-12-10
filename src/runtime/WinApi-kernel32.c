@@ -35,6 +35,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <ctype.h>
 #if !defined(_MSC_VER)
 #include <strings.h>
 #endif
@@ -440,8 +441,30 @@ uint32_t CCALL CloseHandle_c(void *hObject)
 //    return CloseHandle((HANDLE)hObject);
 }
 
+// Maya: the game keeps its saves in ".\savedata" of the game folder. Given a save folder of its
+// own (RecompLauncher's data folder), the paths into savedata go there instead.
+static const char *save_path(const char *path, char *buf, size_t size)
+{
+    const std::string &dir = host::save_dir();
+    if (path == NULL || dir.empty() || dir == host::game_dir()) return path;
+    const char *p = path;
+    if (p[0] == '.' && (p[1] == '\\' || p[1] == '/')) p += 2;
+    static const char kSave[] = "savedata";
+    for (int i = 0; i < 8; i++)
+        if (tolower((unsigned char)p[i]) != kSave[i]) return path;
+    if (p[8] != 0 && p[8] != '\\' && p[8] != '/') return path;
+    const char *rest = p[8] ? p + 9 : "";
+    int n = snprintf(buf, size, "%s%s", dir.c_str(), rest);
+    if (n <= 0 || (size_t)n >= size) return path;
+    for (char *c = buf; *c; c++) if (*c == '\\') *c = '/';
+    if (!*rest && n > 1 && buf[n - 1] == '/') buf[n - 1] = 0;  // the folder itself
+    return buf;
+}
+
 uint32_t CCALL CreateDirectoryA_c(const char *lpPathName, void *lpSecurityAttributes)
 {
+    char save_buf[1024];
+    lpPathName = save_path(lpPathName, save_buf, sizeof(save_buf));
 #ifdef DEBUG_KERNEL32
     eprintf("CreateDirectoryA: %s, 0x%" PRIxPTR "\n", lpPathName, (uintptr_t)lpSecurityAttributes);
 #endif
@@ -489,6 +512,8 @@ void * CCALL CreateFileA_c(const char *lpFileName, uint32_t dwDesiredAccess, uin
 #ifndef _WIN32
     char buf[8192];
 #endif
+    char save_buf[1024];
+    lpFileName = save_path(lpFileName, save_buf, sizeof(save_buf));
 
 #ifdef DEBUG_KERNEL32
     eprintf("CreateFileA: %s, 0x%x, %i, %i, 0x%x - ", lpFileName, dwDesiredAccess, dwShareMode, dwCreationDistribution, dwFlagsAndAttributes);
@@ -965,6 +990,8 @@ uint32_t CCALL FindClose_c(void *hFindFile)
 void * CCALL FindFirstFileA_c(const char *lpFileName, void *lpFindFileData)
 {
     handle ret;
+    char save_buf[1024];
+    lpFileName = save_path(lpFileName, save_buf, sizeof(save_buf));
 
 #ifdef DEBUG_KERNEL32
     eprintf("FindFirstFileA: %s, 0x%" PRIxPTR "\n", lpFileName, (uintptr_t) lpFindFileData);

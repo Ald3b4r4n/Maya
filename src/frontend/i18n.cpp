@@ -24,6 +24,7 @@ const Pair kPt[] = {
     {"you have %s", "você tem a %s"},
     {"UPDATES", "ATUALIZAÇÕES"},
     {"Maya %s. Looks for a new version on GitHub at start.", "Maya %s. Procura uma versão nova no GitHub ao abrir."},
+    {"Maya %s. RecompLauncher keeps Maya up to date.", "Maya %s. O RecompLauncher mantém o Maya atualizado."},
     {"Checking for updates...", "Procurando atualizações..."},
     {"Maya %s is the latest version.", "O Maya %s é a versão mais recente."},
     {"Version %s is available", "A versão %s está disponível"},

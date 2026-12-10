@@ -25,7 +25,9 @@ constexpr const char* kCompanyUrl = "https://arsoftwaredevelopment.com.br";
 
 struct App {
     Config cfg;
-    std::string base_dir;   // folder of Maya.exe (UTF-8, ends with a separator)
+    std::string base_dir;   // folder of Maya.exe (UTF-8, ends with a separator), or the data folder below
+    std::string data_dir;   // RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA), or ""
+    bool launcher = false;  // RecompLauncher started Maya: it installs the updates
     std::string cfg_path;
 
     SDL_Window* win = nullptr;
@@ -88,6 +90,8 @@ struct App {
     void set_menu(bool open);
     void apply_window();
     void apply_audio();
+    void set_fullscreen(bool on);
+    bool borderless_full = false;   // full screen as a borderless window (see set_fullscreen)
     void save_cfg() { cfg.save(cfg_path); }
 
     // Save states (runtime/savestate.h): slot 0 is the quick one (F6 / F9)

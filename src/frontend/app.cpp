@@ -311,7 +311,8 @@ bool App::boot_game() {
     }
     runtime::Options opt;
     opt.game_dir = cfg.game_dir;
-    opt.save_dir = cfg.game_dir;
+    // the game's saves: in its own folder (savedata), or with the launcher in its data folder
+    opt.save_dir = data_dir.empty() ? cfg.game_dir : data_dir + "saves/";
     opt.sounds = cfg.sounds;
     opt.point_sounds = cfg.point_sounds;
     opt.run_default = cfg.run_default;
@@ -348,13 +349,42 @@ void App::set_menu(bool open) {
     if (!open) cheats::apply(cfg);
 }
 
+void App::set_fullscreen(bool on) {
+#if defined(_WIN32)
+    // SDL's GPU renderer (Vulkan) stopped for good in its second frame when its window covered
+    // the display exactly, full screen or borderless (Radeon RX 580, driver 31.0.21925): the
+    // picture stayed black. A borderless window one pixel taller than the display looks the same
+    // and runs.
+    const char* rn = ren ? SDL_GetRendererName(ren) : nullptr;
+    if (rn && std::strcmp(rn, "gpu") == 0) {
+        SDL_SetWindowFullscreen(win, false);
+        if (on) {
+            SDL_Rect b{};
+            if (SDL_GetDisplayBounds(SDL_GetDisplayForWindow(win), &b) && b.w > 0 && b.h > 0) {
+                SDL_SetWindowBordered(win, false);
+                SDL_SetWindowPosition(win, b.x, b.y);
+                SDL_SetWindowSize(win, b.w, b.h + 1);
+                borderless_full = true;
+                return;
+            }
+        }
+        if (borderless_full) SDL_SetWindowBordered(win, true);
+        borderless_full = false;
+        if (on) SDL_SetWindowFullscreen(win, true);
+        return;
+    }
+#endif
+    SDL_SetWindowFullscreen(win, on);
+}
+
 void App::apply_window() {
 #if !defined(__ANDROID__)
     if (cfg.fullscreen) {
-        SDL_SetWindowFullscreen(win, true);
+        set_fullscreen(true);
+        SDL_SetRenderVSync(ren, cfg.vsync ? 1 : SDL_RENDERER_VSYNC_DISABLED);
         return;
     }
-    SDL_SetWindowFullscreen(win, false);
+    set_fullscreen(false);
     SDL_SetWindowSize(win, 640 * cfg.window_scale, 480 * cfg.window_scale);
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 #endif
@@ -503,6 +533,26 @@ void draw_game(App& app) {
 // ---------------------------------------------------------------- main loop
 
 int run_app(int argc, char* argv[]) {
+    // Started by RecompLauncher (recomplauncher.com, docs/DEVELOPERS.md there): everything Maya
+    // writes goes in its data folder, and its log too (logs/maya.log, the run before maya-1.log)
+    std::string data_dir;
+#if !defined(__ANDROID__)
+    if (const char* d = std::getenv("RECOMPLAUNCHER_DATA"); d && *d) {
+        data_dir = as_dir(d);
+        std::error_code ec;
+        const auto logs = std::filesystem::u8path(data_dir + "logs");
+        std::filesystem::create_directories(logs, ec);
+        std::filesystem::create_directories(std::filesystem::u8path(data_dir + "saves"), ec);
+        std::filesystem::rename(logs / "maya.log", logs / "maya-1.log", ec);
+        std::FILE* log = nullptr;
+#if defined(_WIN32)
+        log = _wfreopen((logs / "maya.log").wstring().c_str(), L"w", stderr);
+#else
+        log = std::freopen((logs / "maya.log").string().c_str(), "w", stderr);
+#endif
+        if (log) std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
+#endif
     SDL_SetAppMetadata("Maya", MAYA_VERSION, "io.github.ald3b4r4n.maya");
 #if defined(__ANDROID__)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -527,13 +577,18 @@ int run_app(int argc, char* argv[]) {
     app.base_dir = as_dir(android::files_dir());
 #else
     app.base_dir = exe_dir();
+    app.launcher = std::getenv("RECOMPLAUNCHER") && std::strcmp(std::getenv("RECOMPLAUNCHER"), "1") == 0;
+    app.data_dir = data_dir;
+    if (!data_dir.empty()) app.base_dir = data_dir;  // maya.ini and states/ too
 #endif
     app.cfg_path = app.base_dir + "maya.ini";
     app.cfg.load(app.cfg_path);
     set_language(app.cfg.language);
+    bool play_now = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a.rfind("--game=", 0) == 0) app.cfg.game_dir = as_dir(a.substr(7));
+        else if (a == "--play") play_now = true;  // straight into the game, past Maya's home page
     }
     if (!app.cfg.game_dir.empty()) app.cfg.game_dir = as_dir(app.cfg.game_dir);
     host::set_message_box(message_from_game);
@@ -546,10 +601,13 @@ int run_app(int argc, char* argv[]) {
     if (!app.win) { std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError()); return 1; }
 #if defined(__ANDROID__)
     SDL_SetWindowFullscreen(app.win, true);
-    android::update_check(false);
+    app.launcher = android::from_launcher();
+    if (!app.launcher) android::update_check(false);  // RecompLauncher brings the updates
 #else
     SDL_SetWindowMinimumSize(app.win, 640, 480);
-    if (app.cfg.fullscreen) SDL_SetWindowFullscreen(app.win, true);
+    // RecompLauncher's Big Picture mode (a controller on the couch): full screen
+    const char* rl_mode = std::getenv("RECOMPLAUNCHER_MODE");
+    const bool start_full = app.cfg.fullscreen || (rl_mode && std::strcmp(rl_mode, "bigpicture") == 0);
     if (const char* ws = std::getenv("MAYA_UI_WINDOW")) {  // dev: "WxH", e.g. a phone screen
         int w = 0, h = 0;
         if (std::sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) SDL_SetWindowSize(app.win, w, h);
@@ -580,6 +638,11 @@ int run_app(int argc, char* argv[]) {
         std::fprintf(stderr, "maya: renderer %s%s\n", rn ? rn : "?", app.gpu.ok() ? " with FSR / xBR / CRT" : "");
     }
     SDL_SetRenderVSync(app.ren, app.cfg.vsync ? 1 : SDL_RENDERER_VSYNC_DISABLED);
+#if !defined(__ANDROID__)
+    // full screen only once the renderer is there: a window made full screen before SDL's GPU
+    // renderer (Vulkan) was given to it showed nothing, and Maya stopped there
+    if (start_full) app.set_fullscreen(true);
+#endif
     app.tex = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, 640, 480);
     app.ui_init();
     ImGui_ImplSDL3_InitForSDLRenderer(app.win, app.ren);
@@ -614,7 +677,7 @@ int run_app(int argc, char* argv[]) {
     const char* ui_shot = std::getenv("MAYA_UI_SHOT");
     const int exit_at = std::getenv("MAYA_EXIT_AT") ? std::atoi(std::getenv("MAYA_EXIT_AT")) : -1;
     if (const char* pg = std::getenv("MAYA_UI_PAGE")) app.page = std::clamp(std::atoi(pg), 0, PAGE_COUNT - 1);
-    if (std::getenv("MAYA_PLAY")) app.req_boot = true;
+    if (std::getenv("MAYA_PLAY") || play_now) app.req_boot = true;
     int shot_n = 0;
     const Uint64 t_start = SDL_GetTicks();
     // MAYA_SHOT_MS: capture interval (default 2000); MAYA_SHOT_FROM: first capture, in ms after start

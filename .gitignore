@@ -1,0 +1,49 @@
+# Build output
+build*/
+out/
+*.obj
+*.pdb
+*.ilk
+.vs/
+
+# Android build output, local SDK path and signing keys
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+*signing.properties
+
+# Never commit game data or game code (bring your own copy)
+*.exe
+*.dll
+*.db
+*.DB
+*.mov
+*.MOV
+*.mp3
+*.MP3
+*.sav
+*.iso
+*.bin
+*.cue
+*.7z
+*.zip
+*.llasm
+septerra.ini
+Septerra.ini
+
+# Runtime and debug files
+maya.ini
+_shots/
+*.bmp
+bl.txt
+build_log.txt
+run_out.txt
+android_build.txt
+__pycache__/
+tests/output/

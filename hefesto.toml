@@ -1,0 +1,11 @@
+# Hefesto (D:\Projetos\Hefesto): tests and screenshots of Maya.
+# Maya is a port runtime with no 3D assets of its own, so there are no Blender recipes.
+
+[testes]
+comando = ["pwsh", "-NoProfile", "-Command", "./build.ps1 -Target cpu_tests; ./build/cpu_tests.exe"]
+
+[telas]
+# Starts the game from the folder set in build/maya.ini, starts a new game and saves
+# the window every 2 s (MAYA_UI_SHOT) for 30 s.
+comando = ["pwsh", "-NoProfile", "-Command", "$env:MAYA_UI_SHOT='tests/output/shot'; $env:MAYA_PLAY='1'; $env:MAYA_EXIT_AT='30'; $env:MAYA_INPUT='9000:click:90:437'; ./build/Maya.exe"]
+pasta = "tests/output"

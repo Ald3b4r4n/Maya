@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Generates src/runtime/thunks_gen.inc from the SR-Septerra llasm wrappers.
+
+The llasm files (tools/sr_llasm, from https://github.com/M-HT/SR, MIT licence)
+describe how each Windows/C-library function the game calls takes its arguments
+from the x86 stack. This script turns the regular ones into C++ hook functions for
+the interpreter, and lists the COM vtables. The few irregular wrappers (FPU helpers,
+_alloca_probe, 64-bit division...) are written by hand in src/runtime/bridge.cpp.
+"""
+import glob
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, 'sr_llasm')
+OUT = os.path.join(HERE, '..', 'src', 'runtime', 'thunks_gen.inc')
+
+HAND_WRITTEN = {
+    'run_thread_c2asm', 'MessageProc_c2asm', 'RunWndProc_c2asm',
+    '_alloca_probe_asm2c', '_alloca_probe_cs10', '_alloca_probe_cs15', '_alloca_probe_cs20',
+    '_aulldiv_asm2c', '_alldiv_asm2c', '_time64_asm2c', '_check_security_cookie_asm2c',
+    '_ftol2_sse_asm2c', '_ftol2_asm2c', '_ftol_asm2c',
+    '_CIcos_asm2c', '_CIsin_asm2c', '_CIatan2_asm2c', '_CIsqrt_asm2c', '_CIfmod_asm2c',
+    '_CItan_asm2c', '_CIpow_asm2c',
+}
+
+
+def parse(path):
+    txt = open(path, encoding='utf-8').read()
+    procs = []
+    for m in re.finditer(r'^proc (\w+)[^\n]*\n(.*?)^endp', txt, re.S | re.M):
+        name, body = m.group(1), m.group(2)
+        lines = [l.strip() for l in body.split('\n')]
+        lines = [l for l in lines if l and not l.startswith(';')]
+        procs.append((name, lines))
+    vtbls = []
+    for m in re.finditer(r'^dlabel (\w+) global\n((?:daddr \w+\n)+)', txt, re.M):
+        entries = re.findall(r'daddr (\w+)', m.group(2))
+        vtbls.append((m.group(1), entries))
+    return procs, vtbls
+
+
+def gen_proc(name, lines):
+    """Returns C++ code for a regular wrapper, or None."""
+    ret_pop = None
+    for l in lines:
+        mm = re.match(r'Call_Asm_Return (\d+)', l)
+        if mm:
+            ret_pop = int(mm.group(1))
+    if ret_pop is None:
+        return None
+    body = [l for l in lines if not l.startswith('Call_Asm_Return')]
+    # Result conversion
+    conv = 'full'
+    for l in body:
+        if l.startswith('ext16s eax, tmp0'):
+            conv = 's16'
+        elif l.startswith('and eax, tmp0, 0xff'):
+            conv = 'u8'
+    call_fn, args, void = None, [], False
+    m0 = re.match(r'Call_Asm_Stack(\d+)(_void)? (\w+)$', body[0]) if body else None
+    m1 = re.match(r'Call_Asm_VariableStack2 (\w+)$', body[0]) if body else None
+    if m0:
+        n = int(m0.group(1))
+        call_fn = m0.group(3)
+        void = m0.group(2) is not None and conv == 'full'
+        args = ['x86::arg(c, %d)' % k for k in range(n)]
+    elif m1:
+        call_fn = m1.group(1)
+        args = ['x86::arg(c, 0)', 'x86::arg(c, 1)', '(c.r[x86::ESP] + 12)']
+    else:
+        # explicit loads: add tmpN, esp, K*4 / loadX tmpN, tmpN, 4 / call F tmp...
+        offs, kinds = {}, {}
+        for l in body:
+            ma = re.match(r'add (tmp\d+), esp, (\d+)(?:\*4)?$', l)
+            if ma:
+                k = int(ma.group(2))
+                offs[ma.group(1)] = k if '*4' not in l else k * 4
+                if '*4' in l:
+                    offs[ma.group(1)] = int(ma.group(2)) * 4
+                continue
+            ml = re.match(r'(load|load16s|load8s) (tmp\d+), (tmp\d+), 4$', l)
+            if ml:
+                kinds[ml.group(2)] = ml.group(1)
+                continue
+            mc = re.match(r'call (\w+)((?: tmp\d+,?)*)$', l)
+            if mc:
+                call_fn = mc.group(1)
+                for t in re.findall(r'tmp\d+', mc.group(2)):
+                    off = offs[t]
+                    kind = kinds.get(t, 'load')
+                    a = 'x86::rd32(c.r[x86::ESP] + %d)' % off
+                    if kind == 'load16s':
+                        a = '(uint32_t)(int32_t)(int16_t)' + a
+                    elif kind == 'load8s':
+                        a = '(uint32_t)(int32_t)(int8_t)' + a
+                    args.append(a)
+                continue
+            if l.startswith('mov eax, tmp0'):
+                continue
+            if l.startswith('ext16s') or l.startswith('and eax'):
+                continue
+            return None
+        if call_fn is None:
+            return None
+    proto = ', '.join(['uintptr_t'] * len(args))
+    callargs = ', '.join('(uintptr_t)(%s)' % a for a in args)
+    if void:
+        code = '    reinterpret_cast<void (*)(%s)>(&%s)(%s);\n' % (proto, call_fn, callargs)
+    else:
+        code = '    uintptr_t r = reinterpret_cast<uintptr_t (*)(%s)>(&%s)(%s);\n' % (proto, call_fn, callargs)
+        if conv == 's16':
+            code += '    c.r[x86::EAX] = (uint32_t)(int32_t)(int16_t)r;\n'
+        elif conv == 'u8':
+            code += '    c.r[x86::EAX] = (uint32_t)(r & 0xFF);\n'
+        else:
+            code += '    c.r[x86::EAX] = (uint32_t)r;\n'
+    return 'static void w_%s(x86::Cpu& c) {\n%s    x86::ret_from(c, %d);\n}\n' % (name, code, ret_pop)
+
+
+def main():
+    out = ['// Generated by tools/gen_thunks.py from the SR-Septerra llasm wrappers. Do not edit.\n']
+    table, vt_all, skipped = [], [], []
+    for path in sorted(glob.glob(os.path.join(SRC, '*.llasm'))):
+        procs, vtbls = parse(path)
+        for name, lines in procs:
+            if name in HAND_WRITTEN:
+                continue
+            code = gen_proc(name, lines)
+            if code is None:
+                skipped.append(name)
+                continue
+            out.append(code)
+            table.append(name)
+        vt_all += vtbls
+    out.append('\nstatic const ThunkDef g_generated_thunks[] = {\n')
+    for n in table:
+        out.append('    {"%s", w_%s},\n' % (n, n))
+    out.append('};\n\n')
+    for vname, entries in vt_all:
+        out.append('static const char* const %s_entries[] = {\n' % vname)
+        for e in entries:
+            out.append('    "%s",\n' % e)
+        out.append('};\n')
+    out.append('\nstatic const VtblDef g_vtables[] = {\n')
+    for vname, entries in vt_all:
+        out.append('    {"%s", %s_entries, %d},\n' % (vname, vname, len(entries)))
+    out.append('};\n')
+    with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(''.join(out))
+    print('%d wrappers, %d vtables -> %s' % (len(table), len(vt_all), os.path.normpath(OUT)))
+    if skipped:
+        print('not generated (need hand-written code):', ', '.join(skipped))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

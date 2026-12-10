@@ -1,0 +1,191 @@
+# Maya
+
+Play **Septerra Core: Legacy of the Creator** (Windows version 1.04, the GOG.com
+release) on **Android** and on Windows, from your own copy of the game.
+
+Maya does not contain any game code, graphics, music or other data. You need your own
+installation of Septerra Core. At start-up Maya loads the original `septerra.exe` from
+that folder and runs it, unchanged, on its own x86 interpreter. The Windows functions
+the game calls (graphics, sound, files, input) are answered by
+[SR-Septerra](https://github.com/M-HT/SR)'s reimplementation, on SDL 3.
+
+> Not affiliated with, endorsed by or connected to Valkyrie Studios, TopWare
+> Interactive or GOG.com. "Septerra Core" is a trademark of its respective owners and
+> is used here only to identify the software this project is compatible with.
+
+## Status
+
+**0.1.0, beta.** The game starts, plays its title screen, the new game and the first
+scenes with music and sound on Windows; the Android version uses the same program.
+Development is tracked in [CHANGELOG.md](CHANGELOG.md).
+
+| Component | State |
+|---|---|
+| x86 interpreter (i386 + x87 FPU), hooks into the game's imports | done, unit-tested |
+| Windows API layer (SR-Septerra): DirectDraw, DirectSound, files, registry, timers | done |
+| Music (Miles Sound System MP3 streams), sound effects | done (minimp3) |
+| QuickTime movies | not yet: the game skips them |
+| Launcher / in-game menu, cheats, settings, About and updates | done |
+| Android (arm64): touch controls, Bluetooth/USB controllers | done (beta) |
+
+Please report anything that looks or sounds wrong, with the place in the game.
+
+## Getting the game files
+
+Install Septerra Core from GOG.com on a PC. The folder Maya needs is the
+installation folder: the one with `septerra.exe` and the `.db` files
+(`C:\GOG Games\Septerra Core` by default).
+
+- **Windows**: just point Maya at that folder.
+- **Android**: copy the whole folder to the phone (USB cable, an SD card, a cloud
+  drive), for example to `Download/Septerra Core`, then pick it in Maya.
+
+## Usage
+
+### Windows
+
+1. Download `Maya-x.y.z-windows-x64.zip` from [Releases](../../releases) and extract it.
+2. Run `Maya.exe`. On **Home**, click *Choose folder...* and pick the game's folder
+   (it is remembered), then press **Play**.
+3. During play, **F10** (keyboard) or **View** (Xbox controller) opens the menu and
+   pauses the game. Press it again, or choose Resume, to go back.
+
+### Android
+
+1. Download `Maya-x.y.z-android-arm64.apk` from [Releases](../../releases) and install
+   it (allow installing apps from your browser or file manager when Android asks).
+2. Open Maya, tap *Choose folder...*, allow access to files when asked (Maya reads the
+   game folder from your storage; it sends nothing anywhere), open the game folder and
+   tap *Use this folder*. Then **Play**.
+3. **Back** or the **MENU** button opens the menu and pauses the game.
+
+Maya looks for new versions on this project's GitHub releases when it starts, and
+offers to download and install them (Home and About). Nothing else goes online.
+
+### Touch controls (Android)
+
+The picture stays 4:3 in the middle; the game's keys are buttons on both sides.
+
+| Touch | Direct mode (default) | Trackpad mode |
+|---|---|---|
+| Tap | Left click where you tap | Left click where the pointer is |
+| Hold | Right click (look at, cancel) | |
+| Drag | Walk / hold the left button | Move the pointer |
+| Two fingers | Right click | Right click |
+| R-CLICK button | The next tap is a right click | The next tap is a right click |
+
+Buttons: **1 / 2 / 3** (party members), **SKILL**, **CARD**, **ITEM**, **EQUIP**,
+**RUN** (form party), **OPTS**, **ESC**, **ENTER**, **MENU**. Size, opacity, the mode,
+the hold time and vibration are in *Controls*.
+
+### Controller
+
+| Button | Does |
+|---|---|
+| Left / right stick | Move the pointer (LT held: precise, RT held: fast) |
+| A / B | Left / right click |
+| X / Y | Esc / Enter |
+| LB / RB / L3 | Party members 1 / 2 / 3 |
+| D-pad | Skill / Card / Item / Equip |
+| R3 | Run / form party |
+| Start | The game's options |
+| View (Back) | Maya's menu |
+
+### Keyboard and mouse
+
+As in the original game: the mouse plays it, **Q / A / Y** pick party members,
+**W / E / R / T** open skills, cards, items and equipment, **Z** runs, **Esc** skips.
+**F10** opens Maya's menu, **F11** or **Alt+Enter** switch to full screen.
+
+### Menu pages
+
+| Page | What it does |
+|---|---|
+| Home | Game folder, last session, Play / Resume / Exit, picture filter |
+| Cheats | Full core charge in battle, enemy status, enemy line of sight, hide text, the game's frame counter |
+| Controls | Touch controls (Android), controller and keyboard reference, stick dead zone, pointer speed |
+| Settings | Filter (pixel / smooth / sharp), 4:3 or stretched, full screen, window size, V-Sync, FPS counter, volume, sound effects, ambient sounds, run by default |
+| About | Version, updates, source code, the developer, credits, responsible use |
+
+Settings live in `maya.ini` next to `Maya.exe` (on Android, in the app's folder of the
+shared storage, `Android/data/io.github.ald3b4r4n.maya/files`). **The game's saves stay
+in the game folder**, as with the original game, so they move between Windows and
+Android with it.
+
+## Building
+
+Requirements: Visual Studio 2022 or newer (MSVC), CMake 3.24+, Ninja. SDL3, Dear
+ImGui and minimp3 are fetched automatically.
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build
+```
+
+`build.ps1` does the same from a plain PowerShell prompt.
+
+Android APK: JDK 17 and the Android SDK with platform 35, build tools 35.0.0,
+NDK 28.2.13676358 and CMake 3.31.6 (`ANDROID_HOME` / `android/local.properties`).
+Build the Windows version first (its downloaded sources are reused), then:
+
+```
+cd android
+gradlew assembleRelease
+```
+
+The APK lands in `android/app/build/outputs/apk/release`. It is signed with the key
+named in `%USERPROFILE%\.android\maya-signing.properties` (or the file in the
+`MAYA_SIGNING` environment variable: `storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`), or with the debug key when there is none. Keys never go in the
+repository.
+
+### Development switches
+
+| Variable | Effect |
+|---|---|
+| `MAYA_PLAY=1` | Start the game at once |
+| `MAYA_INPUT=ms:click:x:y,ms:rclick:x:y,ms:key:VK,ms:menu` | Scripted input, in ms from the start of the game |
+| `MAYA_SHOT=prefix` / `MAYA_UI_SHOT=prefix` | Save the game picture / the window every 2 s |
+| `MAYA_EXIT_AT=s` | Quit after s seconds |
+| `MAYA_TOUCH_SIM=1`, `MAYA_UI_WINDOW=WxH` | The mouse plays a finger, in a phone-shaped window |
+
+## Releases
+
+Every version is published on the Releases page. To cut one, bump `VERSION`, add a
+`CHANGELOG.md` entry, then tag `vX.Y.Z` and push the tag. CI builds, tests and uploads
+the Windows package. The Android APK is attached to the same release with a
+`Maya-x.y.z-android-arm64.apk.sha256` file next to it: the in-app updater picks the
+newest release with an APK and checks the download against that file.
+
+## How it works
+
+- `src/x86`: the interpreter. It decodes the game's code into blocks, runs them, and
+  stops at hooked addresses: the game's imports (`thunks_gen.inc`, made by
+  `tools/gen_thunks.py` from SR-Septerra's function list) and a few places of the game
+  itself (battle start and end, for the cheats).
+- `src/runtime`: SR-Septerra's Windows functions, adapted, plus Maya's DirectDraw,
+  window and input layer (`ddraw.cpp`, `user32.cpp`, `host.cpp`) and the music decoder.
+  The game runs on its own thread; the guest's addresses are the host's, in the lowest
+  4 GB of the address space.
+- `src/frontend`: the window, the menu (Dear ImGui), touch controls, controllers,
+  cheats and settings.
+
+## License
+
+MIT for the Maya source code. See [LICENSE](LICENSE). SR-Septerra's files keep their
+MIT notice (Roman Pauer).
+
+## Third-party software
+
+Maya uses [SR-Septerra](https://github.com/M-HT/SR) (MIT),
+[SDL3](https://github.com/libsdl-org/SDL) (zlib), [Dear ImGui](https://github.com/ocornut/imgui)
+(MIT) and [minimp3](https://github.com/lieff/minimp3) (CC0). See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the release zip includes their
+licence files in `licenses/`.
+
+## Developer
+
+Made by **Antônio Rafael**, Full Stack Developer:
+[antoniorafael.com.br](https://antoniorafael.com.br) ·
+[AR Software Development](https://arsoftwaredevelopment.com.br).
